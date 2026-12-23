@@ -25,12 +25,12 @@ def test_select_lambda(sim_data, sim_hrf):
 
     # Universal threshold
     lambda_, _, _ = select_lambda(sim_hrf, sim_data, criterion="ut")
-    assert np.allclose(lambda_, noise_estimate * np.sqrt(2 * np.log10(nt)))
+    assert np.allclose(lambda_, noise_estimate * np.sqrt(2 * np.log(nt)))
 
     # Lower universal threshold
     lambda_, _, _ = select_lambda(sim_hrf, sim_data, criterion="lut")
     assert np.allclose(
-        lambda_, noise_estimate * np.sqrt(2 * np.log10(nt) - np.log10(1 + 4 * np.log10(nt)))
+        lambda_, noise_estimate * np.sqrt(2 * np.log(nt) - np.log(1 + 4 * np.log(nt)))
     )
 
     # Factor
