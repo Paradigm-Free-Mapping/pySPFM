@@ -11,7 +11,7 @@ def test_select_lambda(sim_data, sim_hrf):
 
     # MAD
     lambda_, update_lambda, noise_estimate = select_lambda(sim_hrf, sim_data, criterion="mad")
-    assert np.allclose(lambda_, 0.27027350689245333)
+    assert np.allclose(lambda_, 0.18229948039896)
     assert update_lambda is False
     assert np.allclose(noise_estimate, lambda_)
 
@@ -19,7 +19,7 @@ def test_select_lambda(sim_data, sim_hrf):
     lambda_, update_lambda, noise_estimate = select_lambda(
         sim_hrf, sim_data, criterion="mad_update"
     )
-    assert np.allclose(lambda_, 0.27027350689245333)
+    assert np.allclose(lambda_, 0.18229948039896)
     assert update_lambda
     assert np.allclose(noise_estimate, lambda_)
 
@@ -51,3 +51,15 @@ def test_select_lambda(sim_data, sim_hrf):
     lambda_, _, _ = select_lambda(sim_hrf, sim_data[:, np.newaxis], criterion="eigval")
     assert np.round(lambda_, 1) >= 3.8
     assert np.round(lambda_, 1) <= 5.2
+
+
+@pytest.mark.parametrize("nt", [200, 400])
+def test_noise_estimate_recovers_known_sigma(nt):
+    """The MAD noise estimate must recover the standard deviation of white noise."""
+    sigma = 2.5
+    y = np.random.default_rng(0).normal(scale=sigma, size=(nt, 2000))
+
+    _, _, noise_estimate = select_lambda(np.eye(nt), y, criterion="mad")
+
+    assert noise_estimate.shape == (2000,)
+    assert np.isclose(np.median(noise_estimate), sigma, rtol=0.05)

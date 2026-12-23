@@ -3,16 +3,23 @@ import pytest
 
 from pySPFM._solvers.fista import fista
 
+# Lambda used to generate the reference estimates stored on OSF. It is passed explicitly so
+# that these tests check the solver independently of the lambda selection criteria.
+REFERENCE_LAMBDA = 0.60157822
+
 
 def test_fista(sim_data, sim_hrf, fista_results):
     y = np.load(sim_data, allow_pickle=True)
     hrf_matrix = np.load(sim_hrf, allow_pickle=True)
 
     # Run FISTA without pylops
-    estimates, lambda_ = fista(hrf_matrix, y, group=0.2, use_pylops=False, max_iter=50)
+    reference_lambda = np.full(y.shape[1], REFERENCE_LAMBDA)
+    estimates, lambda_ = fista(
+        hrf_matrix, y, lambda_=reference_lambda, group=0.2, use_pylops=False, max_iter=50
+    )
 
     # Compare estimates
-    assert np.allclose(lambda_, np.repeat(np.array([0.60157822]), y.shape[1], axis=0))
+    assert np.allclose(lambda_, reference_lambda)
     assert np.allclose(estimates, np.load(fista_results, allow_pickle=True), atol=1e-6)
 
 
@@ -21,14 +28,21 @@ def test_fista_positives(sim_data, sim_hrf, fista_positives):
     hrf_matrix = np.load(sim_hrf, allow_pickle=True)
 
     # Run FISTA without pylops
+    reference_lambda = np.full(y.shape[1], REFERENCE_LAMBDA)
     estimates, lambda_ = fista(
-        hrf_matrix, y, group=0.2, use_pylops=False, max_iter=50, positive_only=True
+        hrf_matrix,
+        y,
+        lambda_=reference_lambda,
+        group=0.2,
+        use_pylops=False,
+        max_iter=50,
+        positive_only=True,
     )
 
     # Compare estimates. The positive_only clamp is sensitive to small numerical
     # differences across jax/jaxlib versions (CI installs the latest, unpinned),
     # so use a looser tolerance here than the other reference comparisons.
-    assert np.allclose(lambda_, np.repeat(np.array([0.60157822]), y.shape[1], axis=0))
+    assert np.allclose(lambda_, reference_lambda)
     assert np.allclose(
         estimates, np.maximum(np.load(fista_positives, allow_pickle=True), 0), atol=1e-4
     )
@@ -39,10 +53,13 @@ def test_fista_pylops(sim_data, sim_hrf, pylops_results):
     hrf_matrix = np.load(sim_hrf, allow_pickle=True)
 
     # Run FISTA with pylops
-    estimates, lambda_ = fista(hrf_matrix, y, group=0.2, use_pylops=True, max_iter=50)
+    reference_lambda = np.full(y.shape[1], REFERENCE_LAMBDA)
+    estimates, lambda_ = fista(
+        hrf_matrix, y, lambda_=reference_lambda, group=0.2, use_pylops=True, max_iter=50
+    )
 
     # Compare estimates
-    assert np.allclose(lambda_, np.repeat(np.array([0.60157822]), y.shape[1], axis=0))
+    assert np.allclose(lambda_, reference_lambda)
     assert np.allclose(estimates, np.load(pylops_results, allow_pickle=True), atol=1e-6)
 
 

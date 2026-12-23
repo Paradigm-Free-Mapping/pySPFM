@@ -72,7 +72,8 @@ def select_lambda(hrf, y, criterion="ut", factor=1, pcg=0.7, lambda_echo=-1):
             y = y[(lambda_echo - 1) * nt : lambda_echo * nt, :]
 
     _, cd1 = wavedec(y, "db3", level=1, axis=0)
-    noise_estimate = median_abs_deviation(cd1, scale="normal") / 0.6745  # 0.8095
+    # scale="normal" already divides the MAD by 0.6745, so no further scaling is needed
+    noise_estimate = median_abs_deviation(cd1, scale="normal")
 
     if criterion == "mad":
         lambda_selection = noise_estimate
