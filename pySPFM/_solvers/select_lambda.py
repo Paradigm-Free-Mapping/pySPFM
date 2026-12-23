@@ -40,7 +40,8 @@ def select_lambda(hrf, y, criterion="ut", factor=1, pcg=0.7, lambda_echo=-1):
 
     - 'ut': universal threshold.
         :math:`{\\lambda} = {\\sigma} * \\sqrt{2 * \\log(T)}`, where :math:`{\\sigma}` is the
-        median absolute deviation of the estimated level of noise and T is the number of TRs.
+        median absolute deviation of the estimated level of noise, T is the number of TRs and
+        log is the natural logarithm.
     - 'lut' : lower universal threshold.
         :math:`\\lambda = \\sigma * \\sqrt{2 * \\log(T) - \\log(1 + 4 * \\log(T))}`, where
         :math:`\\sigma` is the median absolute deviation of the estimated level of noise and T is
@@ -72,7 +73,8 @@ def select_lambda(hrf, y, criterion="ut", factor=1, pcg=0.7, lambda_echo=-1):
             y = y[(lambda_echo - 1) * nt : lambda_echo * nt, :]
 
     _, cd1 = wavedec(y, "db3", level=1, axis=0)
-    noise_estimate = median_abs_deviation(cd1, scale="normal") / 0.6745  # 0.8095
+    # scale="normal" already divides the MAD by 0.6745, so no further scaling is needed
+    noise_estimate = median_abs_deviation(cd1, scale="normal")
 
     if criterion == "mad":
         lambda_selection = noise_estimate
@@ -80,11 +82,9 @@ def select_lambda(hrf, y, criterion="ut", factor=1, pcg=0.7, lambda_echo=-1):
         lambda_selection = noise_estimate
         update_lambda = True
     elif criterion == "ut":
-        lambda_selection = noise_estimate * np.sqrt(2 * np.log10(nt))
+        lambda_selection = noise_estimate * np.sqrt(2 * np.log(nt))
     elif criterion == "lut":
-        lambda_selection = noise_estimate * np.sqrt(
-            2 * np.log10(nt) - np.log10(1 + 4 * np.log10(nt))
-        )
+        lambda_selection = noise_estimate * np.sqrt(2 * np.log(nt) - np.log(1 + 4 * np.log(nt)))
     elif criterion == "factor":
         lambda_selection = noise_estimate * factor
     elif criterion == "pcg":
