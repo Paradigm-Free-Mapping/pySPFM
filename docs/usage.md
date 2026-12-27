@@ -126,6 +126,9 @@ compute the full regularization path and select $\lambda$ using information crit
 - `'bic'`: Bayesian Information Criterion - penalizes model complexity more heavily
 - `'aic'`: Akaike Information Criterion - less penalty for model complexity
 
+With multi-echo data, the number of observations in both criteria is the number of
+timepoints times the number of echoes, as in AFNI's `3dMEPFM`.
+
 ```{note}
 LARS criteria (`'bic'`, `'aic'`) are only available in univariate mode (`group=0`).
 They cannot be used with spatial regularization because LARS solves each voxel independently.
