@@ -186,6 +186,13 @@ def _add_sparse_args(parser):
         default=None,
         help="Path to confound regressors file (.txt, .csv, or .tsv).",
     )
+    parser.add_argument(
+        "--device",
+        dest="device",
+        default="auto",
+        choices=["auto", "cpu", "gpu"],
+        help=("Device to run the solvers on. 'auto' uses a GPU if JAX finds one (default: auto)."),
+    )
 
 
 def _get_parser():
@@ -358,6 +365,7 @@ def _run_sparse(args, command_str, out_dir):
         min_iter=args.min_iter,
         tol=args.tol,
         n_jobs=args.n_jobs,
+        device=args.device,
         weights=weights,
     )
 

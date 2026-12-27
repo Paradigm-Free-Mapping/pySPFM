@@ -55,6 +55,8 @@ Repository = "https://github.com/Paradigm-Free-Mapping/pySPFM"
 Changelog = "https://github.com/Paradigm-Free-Mapping/pySPFM/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
+# GPU support on Linux with an NVIDIA GPU; keep the version equal to the jax pin above
+cuda12 = ["jax[cuda12]==0.6.2; sys_platform == 'linux'"]
 dev = ["pre-commit"]
 doc = [
     "ipykernel",

@@ -21,6 +21,19 @@ After installing relevant dependencies, you can then install `pySPFM` with:
 pip install pySPFM
 ```
 
+## GPU support
+
+On Linux with an NVIDIA GPU, install `pySPFM` with:
+
+```bash
+pip install "pySPFM[cuda12]"
+```
+
+This adds the CUDA 12 version of JAX, which needs an NVIDIA driver but no separate CUDA
+installation. See [Running on a GPU](usage.md#running-on-a-gpu) for how to use it.
+
+## Check the installation
+
 You can confirm that `pySPFM` has successfully installed by launching a Python instance and running:
 
 ```python
