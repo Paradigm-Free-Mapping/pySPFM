@@ -30,6 +30,7 @@ All eight events are found at the right volume. Three things are worth noticing:
 
 Change `scale` in the simulation to see how the estimates get worse as noise increases.
 
+(finding-pictures)=
 ## Finding when a person saw pictures
 
 This example uses real data and hides the timings from the model. In the Haxby dataset, which nilearn downloads for you (about 300 MB), a person looked at blocks of pictures of faces, houses and objects, with rest in between. Can `SparseDeconvolution` tell when the pictures were on the screen?
@@ -88,6 +89,70 @@ Three things help to read the maps:
 - **Blue doesn't mean deactivation.** The activity is relative to the mean of the run, so visual areas can look blue during rest.
 - **Single moments are noisy.** Some blocks give clearer maps than others: the spatial correlation with the GLM map goes from 0.22 to 0.65 across the eight blocks of pictures.
 - **The average is closer to the GLM.** The GLM combines all eight blocks, so the average is a fairer comparison than a single moment. Its correlation with the GLM map is 0.91.
+
+## Choosing a method
+
+Two choices matter most: the model of the activity, and the way to select volumes. This example compares the options on simulated signals, in which the true activity is known. Each simulation is repeated 50 times with new noise. The figures show the first repeat, and the numbers are averages over all of them.
+
+| Your question | Try |
+|---|---|
+| Is the activity brief, such as single events? | Spike model, `block_model=False` (default) |
+| Does the activity last for many volumes? | Block model, `block_model=True` |
+| Do you want few false detections and a fast result? | `criterion="bic"` (default) |
+| Does BIC miss activity that you expect? | `criterion="mad"` |
+| Do you want to avoid choosing a single $\lambda$? | `StabilitySelection` |
+
+### Spike or block model
+
+Both models are fitted to a signal with brief events and to a signal with long blocks, using BIC.
+
+```{image} charts/choosing_a_model.png
+:alt: True and estimated activity for brief events and long blocks, with the spike model and the block model
+```
+
+| Correlation with the true activity | Spike model | Block model |
+|---|---|---|
+| Brief events | **0.85** | 0.05 |
+| Long blocks | 0.53 | **0.92** |
+
+Each model works best on the activity that it was made for:
+
+- **The spike model breaks blocks into pieces.** It finds roughly when the blocks happen, but not their shape or height.
+- **The block model misses brief events.** It needs two changes, an onset and an offset, to describe each event. At this noise level, BIC prefers an almost flat estimate.
+
+### BIC, MAD or stability selection
+
+The spike model is fitted to the signal with brief events in three ways. Stability selection gives an area under the curve (AUC) for every volume instead of an estimate, so it needs a threshold. Here, the threshold is the 95th percentile of the AUC in simulated signals that contain only noise.
+
+```{image} charts/choosing_a_criterion.png
+:alt: Activity estimated with BIC and with MAD, and the AUC of stability selection with its threshold, for the same signal with eight brief events
+```
+
+| | Events found (of 8) | False volumes (of 176) |
+|---|---|---|
+| BIC | 7.9 | 2.3 |
+| MAD | 8.0 | 46.9 |
+| Stability selection | 7.6 | 0.7 |
+
+An event counts as found if its volume or one of its neighbors is selected. The 176 volumes that are not next to an event should not be selected, so any selected there are false.
+
+- **BIC is a good start.** It finds nearly all the events with few false volumes.
+- **MAD selects many more volumes.** Most of the false ones are small, so look at the size of the estimates and not only at which volumes are selected.
+- **Stability selection is the strictest here.** It is also the slowest, and the result depends on the threshold. Its results change slightly between runs, because it subsamples the data at random.
+
+These numbers are for one noise level and for noise without any structure. Real data can behave differently. In {ref}`the example with pictures <finding-pictures>`, MAD is used because BIC selected nothing in many voxels.
+
+```{literalinclude} examples/choosing_a_method.py
+:language: python
+:end-before: "# Plot the first repeat"
+```
+
+````{dropdown} Plotting code
+```{literalinclude} examples/choosing_a_method.py
+:language: python
+:start-at: "# Plot the first repeat"
+```
+````
 
 ## Understanding the Impact of Regularization Parameter Selection
 
