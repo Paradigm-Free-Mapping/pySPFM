@@ -279,6 +279,68 @@ class TestLowRankPlusSparseAPI:
         assert fitted.shape == sample_data.shape
 
 
+class TestLowRankPlusSparseEstimates:
+    """Tests of the low-rank and sparse estimates on simulated data."""
+
+    n_scans = 120
+
+    def _simulate(self, te):
+        """Simulate BOLD events in a few voxels plus a fluctuation shared by all of them."""
+        from pySPFM._solvers.hrf_generator import HRFMatrix
+
+        rng = np.random.default_rng(0)
+        n_voxels = 60
+        hrf = HRFMatrix(te=te, block=False).generate_hrf(tr=2.0, n_scans=self.n_scans).hrf_
+        activity = np.zeros((self.n_scans, n_voxels))
+        activity[[20, 21, 80, 81], :4] = 1
+        activity[[45, 46, 100, 101], 4:8] = 1
+        time_course = np.zeros(self.n_scans)
+        time_course[[30, 31, 65, 95]] = [3, -2, 3, 2]
+        low_rank = np.outer(time_course, 1 + 0.3 * rng.standard_normal(n_voxels))
+        noise = rng.normal(scale=0.3, size=(hrf.shape[0], n_voxels))
+        data = hrf @ activity + np.tile(low_rank, (len(te), 1)) + noise
+        return data, activity, low_rank
+
+    @pytest.mark.parametrize("te", [[0], [0.015, 0.03, 0.045]])
+    def test_default_settings_recover_both_components(self, te):
+        """The default settings must separate the events from the global fluctuation."""
+        from pySPFM import LowRankPlusSparse
+
+        data, activity, low_rank = self._simulate(te)
+        model = LowRankPlusSparse(tr=2.0, te=te, max_iter=15).fit(data)
+
+        assert model.coef_.shape == activity.shape
+        assert np.corrcoef(model.coef_[:, :8].ravel(), activity[:, :8].ravel())[0, 1] > 0.5
+        assert np.mean(model.coef_ != 0) < 0.3
+
+        # One low-rank component, the same for all echoes
+        assert model.low_rank_.shape == low_rank.shape
+        assert np.linalg.matrix_rank(model.low_rank_, tol=1e-6) == 1
+        assert np.corrcoef(model.low_rank_.ravel(), low_rank.ravel())[0, 1] > 0.9
+
+        fitted = model.get_fitted_signal()
+        assert fitted.shape == data.shape
+        sparse = model.hrf_matrix_ @ model.coef_
+        for echo in np.split(fitted - sparse, len(te)):
+            assert np.allclose(echo, model.low_rank_)
+
+    @pytest.mark.parametrize(
+        "singular_values, expected",
+        [
+            ([10, 5, 4.9, 4.8], 1),
+            ([10, 9.8, 5, 4.9], 2),
+            ([10, 9.9, 9.8, 9.7], 1),  # no gap: keep one component
+            ([10], 1),
+            ([0, 0, 0], 1),
+        ],
+    )
+    def test_select_n_components(self, singular_values, expected):
+        """Components are kept up to the first gap of at least 10%."""
+        from pySPFM.decomposition import _select_n_components
+
+        assert _select_n_components(np.array(singular_values, dtype=float), 0.1) == expected
+
+
 class TestStabilitySelectionAPI:
     """Tests for StabilitySelection scikit-learn API compliance."""
 
