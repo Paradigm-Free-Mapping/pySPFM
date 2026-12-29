@@ -2,25 +2,92 @@
 
 ## Recovering known events
 
-The simplest way to check a deconvolution is to simulate a signal in which you know when every event happened. This example places eight brief events in a 400-second run, convolves them with the SPM hemodynamic response function (HRF) and adds noise. `SparseDeconvolution` gets the BOLD signal and the HRF, but not the timing of the events.
+The simplest way to check a deconvolution is to simulate a signal in which you know when every event happened. This example places eight brief events in a 400-second run, convolves them with the SPM hemodynamic response function (HRF) and adds noise. `SparseDeconvolution` gets the BOLD signal, but not the timing of the events.
 
-The simulated signal is built on a fine time grid instead of with the matrix that the model uses, so that the test does not assume its own answer. The HRF is passed as a file with one value per volume.
-
-```{literalinclude} examples/recover_events.py
-:language: python
-```
+The simulated signal is built on a fine time grid instead of with the matrix that the model uses, so that the test does not assume its own answer.
 
 ```{image} charts/recover_events.png
 :alt: Simulated BOLD signal with the fitted signal, and the true events with the estimated activity
 ```
 
+```{literalinclude} examples/recover_events.py
+:language: python
+:end-before: "# Plot"
+```
+
+````{dropdown} Plotting code
+```{literalinclude} examples/recover_events.py
+:language: python
+:start-at: "# Plot"
+```
+````
+
 All eight events are found at the right volume. Three things are worth noticing:
 
-- **There are small false positives.** The estimate near 270 s follows a noise peak that looks like a hemodynamic response. A higher noise level gives more of them.
+- **There are small false positives.** The estimates near 275 s follow a noise peak that looks like a hemodynamic response. A higher noise level gives more of them.
 - **Amplitudes are approximate.** An event is sometimes split over two neighboring volumes, which lowers its peak.
 - **Negative estimates are possible.** Use `positive=True` with one of the FISTA criteria if you only expect positive events.
 
 Change `scale` in the simulation to see how the estimates get worse as noise increases.
+
+## Finding when a person saw pictures
+
+This example uses real data and hides the timings from the model. In the Haxby dataset, which nilearn downloads for you (about 300 MB), a person looked at blocks of pictures of faces, houses and objects, with rest in between. Can `SparseDeconvolution` tell when the pictures were on the screen?
+
+Two choices matter here:
+
+- **The block model.** Each block lasts more than 20 seconds, so the activity is sustained rather than brief. With `block_model=True` and `debias=False`, the model estimates the changes in activity, and their running sum is the activity.
+- **Voxels chosen with other runs.** The signal is the mean of the 100 voxels that respond most to pictures in the other 11 runs. The timings of the run that is deconvolved are only used to check the result.
+
+```{image} charts/hidden_timings.png
+:alt: Measured BOLD signal with the fit, and the estimated activity rising during each block of pictures
+```
+
+```{literalinclude} examples/hidden_timings.py
+:language: python
+:end-before: "# Plot"
+```
+
+````{dropdown} Plotting code
+```{literalinclude} examples/hidden_timings.py
+:language: python
+:start-at: "# Plot"
+```
+````
+
+The estimated activity rises and falls with the pictures. Keep in mind that:
+
+- **The estimate starts early.** It begins about two volumes before the pictures in the dataset's labels. Part of the reason is that the labels give one value per volume, and mark most blocks a little later than the event times of the same study on OpenNeuro. The model also assumes the same HRF for everyone, and a person's own response can be faster. The script prints the correlation with the pictures as it is, and with the shift that works best in the other runs.
+- **It doesn't work equally well in every run.** With that shift, the correlation is above 0.7 in most of the 12 runs, but only 0.56 in run 9 and 0.36 in run 8. Without it, the correlation is about 0.4 in most runs.
+- **The height has no absolute zero.** The mean of the signal was removed, so rest appears below zero.
+
+### Mapping the activity of the whole brain
+
+The same model can run on every voxel, which gives an activation map for each volume. This script deconvolves the whole brain in the first run, without the timings. The first two maps show single moments: the middle of the first block of pictures and of the rest after it. The third map is the average of the maps in the middle of all eight blocks of pictures. The timings are only used after the deconvolution, to choose which volumes to show and average. For comparison, the map on the right comes from a general linear model (GLM) fitted to the whole run. The GLM is told when the pictures were on the screen, and maps the voxels whose signal was higher during pictures than during rest.
+
+```{image} charts/activation_maps.png
+:alt: Brain maps of the estimated activity during the first block of pictures, during the rest after it and on average over eight blocks, next to the map of a GLM that uses the timings
+```
+
+The activity of each voxel is shown relative to its mean over the run and divided by the standard deviation (SD) of its residuals, which are the BOLD signal minus the fitted signal. This stops noisy voxels from dominating the map. The values are not z-scores, so they can't be compared directly with the z values of the GLM. The maps of single moments show values beyond ±2, the average shows values beyond ±1 because averaging lowers the peaks, and the GLM map shows values beyond ±4. All cutoffs were chosen for display.
+
+```{literalinclude} examples/activation_maps.py
+:language: python
+:end-before: "# Plot the first block"
+```
+
+````{dropdown} Plotting code
+```{literalinclude} examples/activation_maps.py
+:language: python
+:start-at: "# Plot the first block"
+```
+````
+
+Three things help to read the maps:
+
+- **Blue doesn't mean deactivation.** The activity is relative to the mean of the run, so visual areas can look blue during rest.
+- **Single moments are noisy.** Some blocks give clearer maps than others: the spatial correlation with the GLM map goes from 0.22 to 0.65 across the eight blocks of pictures.
+- **The average is closer to the GLM.** The GLM combines all eight blocks, so the average is a fairer comparison than a single moment. Its correlation with the GLM map is 0.91.
 
 ## Understanding the Impact of Regularization Parameter Selection
 
@@ -63,21 +130,22 @@ onsets[660:664] = 1
 onsets[701:714] = 1
 onsets[730:744] = 1
 
+rng = np.random.default_rng(42)
 data_clean = np.dot(hrf, onsets)
-data = data_clean + np.random.normal(0, noise_level, data_clean.shape)
-data = (data - np.mean(data))/np.mean(data)
+data = data_clean + rng.normal(0, noise_level, data_clean.shape)
+data = data - np.mean(data)
 data = data/np.sqrt(np.sum(data**2, axis=0))
 ```
 
 Here is a look at the simulated signal:
 
-<div class="image-container">
-    <img src="https://raw.githubusercontent.com/Paradigm-Free-Mapping/pySPFM/main/docs/charts/simulated_signal.png" alt="Simulated signal">
-</div>
+```{image} charts/simulation.png
+:alt: Simulated signal
+```
 
 ### Spike model
 
-Assuming that the data has already been read and normalized to percent signal change, the following code snippet shows how to solve the regularization path using the spike model:
+The following code snippet shows how to solve the regularization path using the spike model:
 
 ```python
 from pySPFM._solvers.hrf_generator import HRFMatrix
@@ -97,17 +165,11 @@ The estimates of activity-inducing signal for each value of $\lambda$ in the reg
     <div id="plotly-figure-spike" style="width:100%;height:600px;"></div>
 </div>
 
-<script type="text/javascript">
+<script src="_static/regularization_spike.js"></script>
+<script>
 window.addEventListener('load', function() {
-    var xhr = new XMLHttpRequest();
-    xhr.open('GET', 'https://raw.githubusercontent.com/Paradigm-Free-Mapping/pySPFM/main/docs/charts/regularization_figure_spike.json', true);
-    xhr.onload = function() {
-        if (xhr.status === 200) {
-            var data = JSON.parse(xhr.responseText);
-            Plotly.newPlot('plotly-figure-spike', data.data, data.layout);
-        }
-    };
-    xhr.send();
+    var figure = window.pyspfmFigures.regularization_spike;
+    Plotly.newPlot('plotly-figure-spike', figure.data, figure.layout, {responsive: true, displaylogo: false});
 });
 </script>
 
@@ -135,17 +197,11 @@ Remember that with the block model, the sparsity constraint is applied to the de
     <div id="plotly-figure-block" style="width:100%;height:600px;"></div>
 </div>
 
-<script type="text/javascript">
+<script src="_static/regularization_block.js"></script>
+<script>
 window.addEventListener('load', function() {
-    var xhr = new XMLHttpRequest();
-    xhr.open('GET', 'https://raw.githubusercontent.com/Paradigm-Free-Mapping/pySPFM/main/docs/charts/regularization_figure_block.json', true);
-    xhr.onload = function() {
-        if (xhr.status === 200) {
-            var data = JSON.parse(xhr.responseText);
-            Plotly.newPlot('plotly-figure-block', data.data, data.layout);
-        }
-    };
-    xhr.send();
+    var figure = window.pyspfmFigures.regularization_block;
+    Plotly.newPlot('plotly-figure-block', figure.data, figure.layout, {responsive: true, displaylogo: false});
 });
 </script>
 
@@ -166,16 +222,16 @@ auc = model.selection_frequency_[:, 0]
 
 The AUC time series for the spike model is shown below:
 
-<div class="image-container">
-    <img src="https://raw.githubusercontent.com/Paradigm-Free-Mapping/pySPFM/main/docs/charts/stability_selection.png" alt="Stability Selection results">
-</div>
+```{image} charts/auc.png
+:alt: Stability Selection results
+```
 
 By definition, the AUC time series cannot have zero values. However, that will only happen if the entire space of the regularization path is explored; i.e., if all the regularization parameters are considered. This means that we still have to apply a threshold to the AUC time series to obtain the final estimates. One way to do this is to select a region of the brain where you do not expect to see any activity, like the deep white matter. Assuming you have run stability selection throughout the brain, you can calculate the histogram of AUC values in the deep white matter (you can just erode the white matter mask to make it deep enough). You can then use the 95th percentile (or 99th, depending on how strict or sparse you want your estimates to be) of this histogram as a threshold throughout the brain.
 
 Here is what the thresholded AUC time series would look like if we thresholded the AUC time series above with a 0.15 threshold:
 
-<div class="image-container">
-    <img src="https://raw.githubusercontent.com/Paradigm-Free-Mapping/pySPFM/main/docs/charts/stability_selection_thresholded.png" alt="Thresholded Stability Selection results">
-</div>
+```{image} charts/auc_thresholded.png
+:alt: Thresholded Stability Selection results
+```
 
-[^1]: To help visualize the results, the clean (noiseless) simulation of the BOLD data is shown in all figures.
+[^1]: The sliders show the noiseless BOLD signal above the estimates. The shaded areas are the simulated periods of activity. The slider starts at the value of $\lambda$ that minimizes the BIC. The figures of this section and the next one are made with [regularization_path.py](https://github.com/Paradigm-Free-Mapping/pySPFM/blob/main/docs/examples/regularization_path.py).
