@@ -4,6 +4,8 @@ import pytest
 from pyproximal.proximal import L21_plus_L1
 
 from pySPFM._solvers.fista import _VoxelwiseL21PlusL1, fista, proximal_operator_lasso
+from pySPFM._solvers.hrf_generator import HRFMatrix
+from pySPFM._solvers.select_lambda import select_lambda
 
 # Lambda used to generate the reference estimates stored on OSF. It is passed explicitly so
 # that these tests check the solver independently of the lambda selection criteria.
@@ -242,6 +244,41 @@ def test_fista_mad_update_empty_voxel():
     assert np.all(np.isfinite(estimates))
     assert lambda_[0] > 0
     assert not np.any(estimates[:, 1])
+
+
+@pytest.mark.parametrize("te", [[0], [0.015, 0.03, 0.045]])
+def test_fista_mad_update_reaches_noise_level(te):
+    """The mad_update criterion must settle where the residuals match the noise estimate."""
+    n_scans, n_voxels = 120, 20
+    hrf = HRFMatrix(te=te, block=False).generate_hrf(tr=2.0, n_scans=n_scans).hrf_
+    activity = np.zeros((n_scans, n_voxels))
+    activity[[20, 21, 60, 61, 90]] = 2
+    rng = np.random.default_rng(0)
+    y = hrf @ activity + rng.normal(scale=0.3, size=(hrf.shape[0], n_voxels))
+
+    _, _, noise = select_lambda(hrf, y, criterion="mad_update")
+    estimates, lambda_ = fista(hrf, y, criterion="mad_update", group=0, max_iter=1000)
+
+    # The noise is estimated on the last echo
+    residuals = (y - hrf @ np.asarray(estimates))[-n_scans:]
+    assert np.allclose(np.sqrt(np.mean(residuals**2, axis=0)), noise, rtol=0.02)
+    assert np.all(lambda_ > 1e-3 * noise)
+    assert np.all(lambda_ <= np.max(np.abs(hrf.T @ y), axis=0) * (1 + 1e-5))
+
+
+def test_fista_mad_update_unreachable_noise_level():
+    """Lambda must stay finite when even null estimates leave less than the noise level."""
+    n_scans = 100
+    hrf = HRFMatrix(te=[0], block=False).generate_hrf(tr=2.0, n_scans=n_scans).hrf_
+    # Differentiated noise is mostly high frequency, so the noise estimate exceeds its amplitude
+    y = np.diff(np.random.default_rng(0).normal(size=(n_scans + 4, 5)), n=4, axis=0)
+    _, _, noise = select_lambda(hrf, y, criterion="mad_update")
+    assert np.all(noise > np.sqrt(np.mean(y**2, axis=0)))
+
+    estimates, lambda_ = fista(hrf, y, criterion="mad_update", group=0, max_iter=1000)
+
+    assert np.all(lambda_ <= np.max(np.abs(hrf.T @ y), axis=0) * (1 + 1e-5))
+    assert not np.any(estimates)
 
 
 def test_proximal_operator_lasso_zero_threshold():

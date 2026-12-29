@@ -240,6 +240,28 @@ class TestCLIWorkflows:
             assert values.shape == (self.n_scans, 4)
             assert np.all(np.isfinite(values))
 
+    def test_lowrank_multi_echo(self, echo_files, tmp_path):
+        """The lowrank command must read all echoes and write one low-rank file for them."""
+        from pySPFM import LowRankPlusSparse
+        from pySPFM.cli.run import main
+
+        data_files, mask_file, data = echo_files
+        out_dir = tmp_path / "out"
+        te = [str(te) for te in self.te]
+        argv = ["pySPFM", "lowrank", "-i", *data_files, "-m", mask_file, "-o", "sub-01"]
+        argv += ["-d", str(out_dir), "--tr", "2.0", "--max-iter", "3", "--bids"]
+        main([*argv, "-te", *te])
+
+        model = LowRankPlusSparse(tr=2.0, te=self.te, max_iter=3, min_iter=50, debias=False)
+        model.fit(data)
+        for output, expected in (("sparse", model.coef_), ("lowrank", model.low_rank_)):
+            values = self._load(out_dir / f"sub-01_desc-{output}.nii.gz")
+            assert values.shape == (self.n_scans, 4)
+            assert np.allclose(values, expected, rtol=1e-3, atol=1e-3 * np.abs(expected).max())
+
+        with pytest.raises(ValueError, match="one echo time per input file"):
+            main([*argv, "-te", *te[:2]])
+
     def test_lowrank_criteria(self, capsys):
         """The lowrank command must match the estimator and reject the LARS criteria."""
         from pySPFM import LowRankPlusSparse

@@ -551,12 +551,41 @@ class SparseDeconvolution(_BaseDeconvolution):
             )
 
 
+def _select_n_components(singular_values, threshold):
+    """Select the number of low-rank components from the gaps between singular values.
+
+    Components are kept up to the first singular value that exceeds the next one by at least
+    ``threshold``, as a fraction of the next one (Uruñuela et al., 2021). At least one component
+    is always kept.
+
+    Parameters
+    ----------
+    singular_values : ndarray
+        Singular values in descending order.
+    threshold : float
+        Minimum relative gap between consecutive singular values.
+
+    Returns
+    -------
+    int
+        Number of low-rank components.
+    """
+    if len(singular_values) == 1:
+        return 1
+    gaps = singular_values[:-1] - singular_values[1:]
+    is_gap = (gaps > 0) & (gaps >= threshold * singular_values[1:])
+    return int(np.argmax(is_gap)) + 1
+
+
 class LowRankPlusSparse(_BaseDeconvolution):
     """Low-rank plus sparse deconvolution (SPLORA).
 
     This estimator implements the Sparse and Low-Rank Paradigm Free Mapping
     (SPLORA) algorithm, which separates fMRI data into low-rank (global/
     structured) and sparse (transient neuronal) components.
+
+    With multi-echo data, the low-rank component is the same in every echo, while the sparse
+    component scales with the echo time.
 
     Parameters
     ----------
@@ -575,8 +604,10 @@ class LowRankPlusSparse(_BaseDeconvolution):
         Criterion for lambda selection. Options: 'mad', 'mad_update', 'ut',
         'lut', 'factor', 'pcg', 'eigval'.
     eigval_threshold : float, default=0.1
-        Eigenvalue threshold for low-rank estimation. Eigenvalues below
-        this fraction of the maximum are set to zero.
+        Minimum relative gap between consecutive singular values of the data, used to
+        select the number of low-rank components: components are kept up to the first
+        singular value that is at least this fraction larger than the next one. With the
+        default, that is a 10% difference. At least one component is always kept.
     debias : bool, default=True
         If True, perform debiasing step to recover true amplitude.
     group : float, default=0.0
@@ -584,14 +615,15 @@ class LowRankPlusSparse(_BaseDeconvolution):
     max_iter : int, default=100
         Maximum number of FISTA iterations.
     n_jobs : int, default=1
-        Number of parallel jobs for voxel-wise computation.
+        Not used: all voxels are solved in a single batched call.
 
     Attributes
     ----------
     coef_ : ndarray of shape (n_timepoints, n_voxels)
         Estimated sparse (neuronal) activity-inducing signals.
     low_rank_ : ndarray of shape (n_timepoints, n_voxels)
-        Estimated low-rank (global/structured) component.
+        Estimated low-rank (global/structured) component. With multi-echo data, this same
+        component is part of every echo.
     lambda_ : ndarray of shape (n_voxels,)
         Selected regularization parameter for each voxel.
     hrf_matrix_ : ndarray of shape (n_timepoints * n_echoes, n_timepoints)
@@ -699,49 +731,45 @@ class LowRankPlusSparse(_BaseDeconvolution):
 
         # Initialize components
         self.coef_ = np.zeros((n_scans, n_voxels))
-        self.low_rank_ = np.zeros((n_total, n_voxels))
-        self.lambda_ = np.zeros(n_voxels)
+        self.lambda_ = None
+        n_components = None
+        residual = X
 
         # Iterative low-rank + sparse decomposition
-        residual = X.copy()
-        coef_old = np.zeros((n_scans, n_voxels))
-
         for iter_idx in range(self.max_iter):
-            # Step 1: Estimate low-rank component from residual
-            U, s, Vt = svd(residual, full_matrices=False)
+            coef_old = self.coef_
 
-            # Threshold eigenvalues
-            threshold = self.eigval_threshold * s[0]
-            s_thresholded = np.where(s > threshold, s, 0)
+            # Step 1: Estimate the low-rank component from the residual. It is the same in every
+            # echo, so its least-squares estimate comes from the average across echoes.
+            residual_mean = residual.reshape(n_te, n_scans, n_voxels).mean(axis=0)
+            U, s, Vt = svd(residual_mean, full_matrices=False)
 
-            self.low_rank_ = U @ np.diag(s_thresholded) @ Vt
+            # The number of components is selected once, on the data
+            if n_components is None:
+                n_components = _select_n_components(s, self.eigval_threshold)
+                LGR.info(f"{n_components} low-rank component(s) found")
 
-            # Step 2: Estimate sparse component from (X - low_rank)
-            X_sparse = X - self.low_rank_
+            self.low_rank_ = (U[:, :n_components] * s[:n_components]) @ Vt[:n_components]
 
-            futures = []
-            for vox_idx in range(n_voxels):
-                fut = delayed_dask(on_cpu(fista), pure=False)(
-                    self.hrf_matrix_,
-                    X_sparse[:, vox_idx],
-                    criterion=self.criterion,
-                    max_iter=50,
-                    min_iter=self.min_iter,
-                    tol=self.tol,
-                    group=self.group,
-                    factor=self.factor,
-                )
-                futures.append(fut)
-
-            results = self._dask_compute(futures)
-
-            for vox_idx in range(n_voxels):
-                self.coef_[:, vox_idx] = np.squeeze(results[vox_idx][0])
-                self.lambda_[vox_idx] = np.squeeze(results[vox_idx][1])
+            # Step 2: Estimate the sparse component from (X - low_rank), for all voxels at once.
+            # Start from the previous estimates, so that the solver converges across iterations.
+            coef, lambda_ = on_cpu(fista)(
+                self.hrf_matrix_,
+                X - np.tile(self.low_rank_, (n_te, 1)),
+                criterion=self.criterion,
+                max_iter=50,
+                min_iter=self.min_iter,
+                tol=self.tol,
+                group=self.group,
+                factor=self.factor,
+                s_init=self.coef_,
+                lambda_init=self.lambda_,
+            )
+            self.coef_ = np.asarray(coef, dtype=float)
+            self.lambda_ = np.array(np.broadcast_to(lambda_, n_voxels), dtype=float)
 
             # Update residual for next iteration
-            fitted_sparse = np.dot(self.hrf_matrix_, self.coef_)
-            residual = X - fitted_sparse
+            residual = X - np.dot(self.hrf_matrix_, self.coef_)
 
             # Check convergence (simplified)
             if iter_idx > 0:
@@ -749,12 +777,11 @@ class LowRankPlusSparse(_BaseDeconvolution):
                 if change < self.tol:
                     break
 
-            coef_old = self.coef_.copy()
-
         self.n_iter_ = iter_idx + 1
 
         # Perform debiasing
         if self.debias:
+            X_sparse = X - np.tile(self.low_rank_, (n_te, 1))
             if self.block_model:
                 te = self.te
                 if te is not None and len(te) > 0:
@@ -765,10 +792,10 @@ class LowRankPlusSparse(_BaseDeconvolution):
                 hrf_debias = hrf_obj.hrf_
 
                 self.coef_ = debiasing_block(
-                    hrf=hrf_debias, y=X - self.low_rank_, estimates_matrix=self.coef_
+                    hrf=hrf_debias, y=X_sparse, estimates_matrix=self.coef_
                 )
             else:
-                self.coef_, _ = debiasing_spike(self.hrf_matrix_, X - self.low_rank_, self.coef_)
+                self.coef_, _ = debiasing_spike(self.hrf_matrix_, X_sparse, self.coef_)
 
         return self
 
@@ -777,11 +804,12 @@ class LowRankPlusSparse(_BaseDeconvolution):
 
         Returns
         -------
-        fitted : ndarray of shape (n_timepoints, n_voxels)
+        fitted : ndarray of shape (n_timepoints * n_echoes, n_voxels)
             The full reconstructed signal.
         """
         check_is_fitted(self, ["coef_", "low_rank_", "hrf_matrix_"])
-        return self.low_rank_ + np.dot(self.hrf_matrix_, self.coef_)
+        n_te = self.hrf_matrix_.shape[0] // self.hrf_matrix_.shape[1]
+        return np.tile(self.low_rank_, (n_te, 1)) + np.dot(self.hrf_matrix_, self.coef_)
 
 
 class StabilitySelection(_BaseDeconvolution):

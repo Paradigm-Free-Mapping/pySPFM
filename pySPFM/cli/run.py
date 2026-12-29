@@ -253,7 +253,8 @@ def _get_parser():
         dest="eigval_threshold",
         type=float,
         default=0.1,
-        help="Eigenvalue threshold for low-rank (default: 0.1).",
+        help="Minimum relative gap between consecutive singular values, used to select the "
+        "number of low-rank components (default: 0.1).",
     )
 
     # Stability selection subcommand
@@ -527,9 +528,10 @@ def _run_lowrank(args, command_str, out_dir):
 
     # Handle echo times
     te = args.te if args.te is not None else [0]
+    _check_echo_times(args.data, te)
 
-    # Read data
-    data, masker = read_data(args.data[0], args.mask)
+    # Read data (may be multi-echo)
+    data, masker, _ = _read_echoes(args.data, args.mask)
 
     # Create and fit the estimator
     model = LowRankPlusSparse(
