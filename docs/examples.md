@@ -64,13 +64,18 @@ The estimated activity rises and falls with the pictures. Keep in mind that:
 
 ### Mapping the activity of the whole brain
 
-The same model can run on every voxel, which gives an activation map for each volume. This script deconvolves the whole brain in the first run, without the timings. The first two maps show single moments: the middle of the first block of pictures and of the rest after it. The third map is the average of the maps in the middle of all eight blocks of pictures. The timings are only used after the deconvolution, to choose which volumes to show and average. For comparison, the map on the right comes from a general linear model (GLM) fitted to the whole run. The GLM is told when the pictures were on the screen, and maps the voxels whose signal was higher during pictures than during rest.
+The same model can run on every voxel, which gives an activation map for each volume. This script deconvolves the whole brain in the first run, without the timings. The timings are only used after the deconvolution, to choose which volumes to show and average.
+
+For comparison, the maps on the right come from a general linear model (GLM). The GLM is told when the pictures were on the screen, and maps the voxels whose signal was higher during pictures than during rest. Each row compares similar amounts of data:
+
+- **Top:** one volume in the middle of the first block of pictures, next to a GLM that has a separate regressor for each block and shows the first one.
+- **Bottom:** the average of the volumes in the middle of all eight blocks, next to a GLM of all the blocks together.
 
 ```{image} charts/activation_maps.png
-:alt: Brain maps of the estimated activity during the first block of pictures, during the rest after it and on average over eight blocks, next to the map of a GLM that uses the timings
+:alt: Brain maps of the activity estimated by pySPFM at one moment and on average over eight blocks, next to the GLM maps of the first block and of all the blocks
 ```
 
-The activity of each voxel is shown relative to its mean over the run and divided by the standard deviation (SD) of its residuals, which are the BOLD signal minus the fitted signal. This stops noisy voxels from dominating the map. The values are not z-scores, so they can't be compared directly with the z values of the GLM. The maps of single moments show values beyond ±2, the average shows values beyond ±1 because averaging lowers the peaks, and the GLM map shows values beyond ±4. All cutoffs were chosen for display.
+The activity of each voxel is shown relative to its mean over the run and divided by the standard deviation (SD) of its residuals, which are the BOLD signal minus the fitted signal. This stops noisy voxels from dominating the map. The values are not z-scores, so they can't be compared directly with the z values of the GLM. Each map has its own color scale and cutoff, which were chosen for display: ±2 for the single moment, ±1 for the average because averaging lowers the peaks, ±3 for the GLM of one block and ±4 for the GLM of all the blocks.
 
 ```{literalinclude} examples/activation_maps.py
 :language: python
@@ -84,11 +89,10 @@ The activity of each voxel is shown relative to its mean over the run and divide
 ```
 ````
 
-Three things help to read the maps:
+Two things help to read the maps:
 
-- **Blue doesn't mean deactivation.** The activity is relative to the mean of the run, so visual areas can look blue during rest.
-- **Single moments are noisy.** Some blocks give clearer maps than others: the spatial correlation with the GLM map goes from 0.22 to 0.65 across the eight blocks of pictures.
-- **The average is closer to the GLM.** The GLM combines all eight blocks, so the average is a fairer comparison than a single moment. Its correlation with the GLM map is 0.91.
+- **Single moments are noisy.** Some blocks give clearer maps than others. The script prints how similar the map of every moment is to the GLM of the same block and to the GLM of the whole run.
+- **The average is closer to the GLM of the whole run.** Both combine all eight blocks. Their correlation over the voxels of the brain is 0.91.
 
 ## Choosing a method
 
