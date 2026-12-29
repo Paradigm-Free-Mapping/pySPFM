@@ -156,6 +156,34 @@ solver and support both univariate and multivariate modes:
 
 - `'eigval'`: Based on eigenvalue decomposition of the HRF matrix.
 
+## Running on a GPU
+
+`SparseDeconvolution` can run on a GPU. Install `pySPFM` with
+[GPU support](installation.md#gpu-support) and it is used automatically. To choose the
+device yourself, use `device`:
+
+```python
+model = SparseDeconvolution(tr=2.0, criterion="bic", device="gpu")
+```
+
+- `'auto'` (default): use a GPU if JAX finds one, and the CPU otherwise
+- `'gpu'`: use a GPU, and raise an error if there is none
+- `'cpu'`: use the CPU
+
+In the command line interface, use `--device`.
+
+On a GPU, the LARS criteria (`'bic'`, `'aic'`) and the debiasing step of the spike model
+are solved for many voxels at once. The regularization path is followed exactly, as on the
+CPU, and voxels that fail a numerical check are solved again on the CPU.
+The FISTA criteria run in single precision, so a coefficient very close to zero can be
+selected on one device and not on the other.
+
+```{note}
+The debiasing step of the block model, `LowRankPlusSparse` and `StabilitySelection` run on
+the CPU. By default, JAX reserves 75% of the GPU memory. To share the GPU with other
+programs, set the environment variable `XLA_PYTHON_CLIENT_PREALLOCATE=false`.
+```
+
 ## Command Line Interface
 
 pySPFM also provides a command-line interface for common workflows.

@@ -10,11 +10,14 @@ This module contains estimators for sparse deconvolution of fMRI data:
 import logging
 from abc import abstractmethod
 
+import jax
 import numpy as np
 from dask import compute
 from dask import delayed as delayed_dask
 
+from pySPFM._solvers.batched_lars import debiasing_spike_batched, solve_lars_batched
 from pySPFM._solvers.debiasing import debiasing_block, debiasing_spike
+from pySPFM._solvers.device import batch_size, is_gpu, on_cpu, resolve_device
 from pySPFM._solvers.fista import fista
 from pySPFM._solvers.hrf_generator import HRFMatrix
 from pySPFM._solvers.lars import solve_regularization_path
@@ -242,6 +245,11 @@ class SparseDeconvolution(_BaseDeconvolution):
         activity); lower weights penalize more. Must be finite and strictly
         positive (``w_j = 1`` is neutral). Only valid in multivariate mode; passing
         ``weights`` with ``group == 0`` (or a LARS criterion) raises ``ValueError``.
+    device : {'auto', 'cpu', 'gpu'}, default='auto'
+        Device to run the solvers on. 'auto' uses a GPU if JAX was installed with GPU
+        support (``pip install 'pySPFM[cuda12]'``) and finds one, and the CPU otherwise.
+        'gpu' raises an error if there is none. On a GPU, the LARS criteria and the
+        debiasing step of the spike model are solved for many voxels at once.
 
     Attributes
     ----------
@@ -309,6 +317,7 @@ class SparseDeconvolution(_BaseDeconvolution):
         n_jobs=1,
         positive=False,
         weights=None,
+        device="auto",
     ):
         super().__init__(
             tr=tr,
@@ -328,6 +337,7 @@ class SparseDeconvolution(_BaseDeconvolution):
         self.tol = tol
         self.positive = positive
         self.weights = weights
+        self.device = device
 
     def fit(self, X, y=None):
         """Fit the sparse deconvolution model.
@@ -387,6 +397,8 @@ class SparseDeconvolution(_BaseDeconvolution):
             if not np.all(np.isfinite(weights_check)) or np.any(weights_check <= 0):
                 raise ValueError("weights must be finite and strictly positive.")
 
+        device = resolve_device(self.device)
+
         # Generate HRF matrix
         self.hrf_matrix_ = self._generate_hrf_matrix(n_scans)
 
@@ -395,30 +407,37 @@ class SparseDeconvolution(_BaseDeconvolution):
         self.lambda_ = np.zeros(n_voxels)
 
         # Solve using LARS or FISTA
-        if self.criterion in self._lars_criteria:
-            # Univariate mode only (group=0)
-            self._fit_lars(X, n_scans, n_voxels)
-        elif self.criterion in self._fista_criteria:
-            if self.group > 0:
-                # Multivariate mode: solve all voxels jointly
-                self._fit_fista_multivariate(X, n_scans, n_voxels)
+        with jax.default_device(device):
+            if self.criterion in self._lars_criteria:
+                # Univariate mode only (group=0)
+                self._fit_lars(X, n_scans, n_voxels, device)
+            elif self.criterion in self._fista_criteria:
+                if self.group > 0:
+                    # Multivariate mode: solve all voxels jointly
+                    self._fit_fista_multivariate(X, n_scans, n_voxels)
+                else:
+                    # Univariate mode: solve each voxel independently
+                    self._fit_fista(X, n_scans, n_voxels, device)
             else:
-                # Univariate mode: solve each voxel independently
-                self._fit_fista(X, n_scans, n_voxels)
-        else:
-            raise ValueError(
-                f"Invalid criterion '{self.criterion}'. Must be one of "
-                f"{self._lars_criteria + self._fista_criteria}."
-            )
+                raise ValueError(
+                    f"Invalid criterion '{self.criterion}'. Must be one of "
+                    f"{self._lars_criteria + self._fista_criteria}."
+                )
 
         # Perform debiasing
         if self.debias:
-            self._debias(X, n_scans)
+            self._debias(X, n_scans, device)
 
         return self
 
-    def _fit_lars(self, X, n_scans, n_voxels):
-        """Fit using LARS algorithm."""
+    def _fit_lars(self, X, n_scans, n_voxels, device):
+        """Fit using LARS algorithm, for many voxels at once on a GPU."""
+        if is_gpu(device):
+            self.coef_, self.lambda_ = solve_lars_batched(
+                self.hrf_matrix_, X, self.criterion, device
+            )
+            return
+
         n_lambdas = int(np.ceil(n_scans))
 
         futures = []
@@ -439,7 +458,7 @@ class SparseDeconvolution(_BaseDeconvolution):
             self.coef_[:, vox_idx] = np.squeeze(results[vox_idx][0])
             self.lambda_[vox_idx] = np.squeeze(results[vox_idx][1])
 
-    def _fit_fista(self, X, n_scans, n_voxels):
+    def _fit_fista(self, X, n_scans, n_voxels, device):
         """Fit using FISTA algorithm (univariate); all voxels in one batched call.
 
         With ``group=0`` the proximal operator is element-wise, so a single
@@ -449,26 +468,32 @@ class SparseDeconvolution(_BaseDeconvolution):
         whole-brain data and avoids the per-voxel dispatch overhead. ``n_jobs``
         therefore has no effect here; it still applies to the LARS criteria.
         """
-        coef, lambda_ = fista(
-            self.hrf_matrix_,
-            X,
-            criterion=self.criterion,
-            max_iter=self.max_iter,
-            min_iter=self.min_iter,
-            tol=self.tol,
-            group=0.0,  # Univariate mode: element-wise (per-voxel) lasso prox
-            pcg=self.pcg,
-            factor=self.factor,
-            lambda_echo=self.lambda_echo,
-            positive_only=self.positive,
-        )
+        # Split the voxels only if they do not fit in the memory of a GPU. 'eigval' and
+        # 'mad_update' use all voxels to select lambda, so they are never split.
+        size = n_voxels
+        if is_gpu(device) and self.criterion not in ("eigval", "mad_update"):
+            n_bytes = 4 * (2 * X.shape[0] + 8 * n_scans)
+            size = batch_size(device, n_bytes, n_voxels, max_bytes=float("inf"))
 
-        self.coef_ = np.asarray(coef).reshape(n_scans, n_voxels)
-        # select_lambda returns one lambda per voxel (or a scalar for 'eigval');
-        # broadcast to the per-voxel vector the API promises.
-        self.lambda_ = np.broadcast_to(
-            np.asarray(lambda_, dtype=float).ravel(), (n_voxels,)
-        ).copy()
+        for start in range(0, n_voxels, size):
+            voxels = slice(start, start + size)
+            coef, lambda_ = fista(
+                self.hrf_matrix_,
+                X[:, voxels],
+                criterion=self.criterion,
+                max_iter=self.max_iter,
+                min_iter=self.min_iter,
+                tol=self.tol,
+                group=0.0,  # Univariate mode: element-wise (per-voxel) lasso prox
+                pcg=self.pcg,
+                factor=self.factor,
+                lambda_echo=self.lambda_echo,
+                positive_only=self.positive,
+            )
+            self.coef_[:, voxels] = np.asarray(coef).reshape(n_scans, -1)
+            # select_lambda returns one lambda per voxel (or a scalar for 'eigval'),
+            # which numpy broadcasts to the per-voxel vector the API promises.
+            self.lambda_[voxels] = np.asarray(lambda_, dtype=float).ravel()
 
     def _fit_fista_multivariate(self, X, n_scans, n_voxels):
         """Fit using FISTA algorithm (multivariate, joint spatial regularization).
@@ -501,7 +526,7 @@ class SparseDeconvolution(_BaseDeconvolution):
         # In multivariate mode, a single lambda is used for all voxels
         self.lambda_ = np.full(n_voxels, lambda_val)
 
-    def _debias(self, X, n_scans):
+    def _debias(self, X, n_scans, device):
         """Perform debiasing step."""
         # For block model, need non-block HRF for debiasing
         if self.block_model:
@@ -514,6 +539,8 @@ class SparseDeconvolution(_BaseDeconvolution):
             hrf_debias = hrf_obj.hrf_
 
             self.coef_ = debiasing_block(hrf=hrf_debias, y=X, estimates_matrix=self.coef_)
+        elif is_gpu(device) and not self.positive:
+            self.coef_ = debiasing_spike_batched(self.hrf_matrix_, X, self.coef_, device)
         else:
             self.coef_, _ = debiasing_spike(
                 self.hrf_matrix_, X, self.coef_, non_negative=self.positive
@@ -678,7 +705,7 @@ class LowRankPlusSparse(_BaseDeconvolution):
 
             futures = []
             for vox_idx in range(n_voxels):
-                fut = delayed_dask(fista, pure=False)(
+                fut = delayed_dask(on_cpu(fista), pure=False)(
                     self.hrf_matrix_,
                     X_sparse[:, vox_idx],
                     criterion=self.criterion,
@@ -860,7 +887,7 @@ class StabilitySelection(_BaseDeconvolution):
         # Run stability selection for each voxel
         futures = []
         for vox_idx in range(n_voxels):
-            fut = delayed_dask(stability_selection)(
+            fut = delayed_dask(on_cpu(stability_selection))(
                 self.hrf_matrix_,
                 X[:, vox_idx],
                 n_lambdas,

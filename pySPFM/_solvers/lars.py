@@ -10,6 +10,32 @@ from pySPFM._solvers.fista import fista
 LGR = logging.getLogger("GENERAL")
 
 
+def criterion_weights(n_scans, criterion="bic"):
+    """Return the weights of the two terms of the model selection criterion.
+
+    The criterion is ``n_obs * log(residuals) + penalty * non_zero_count``.
+
+    Parameters
+    ----------
+    n_scans : int
+        Number of scans
+    criterion : str, optional
+        "bic" or "aic", by default "bic"
+
+    Returns
+    -------
+    n_obs : int
+        Weight of the logarithm of the residual sum of squares
+    penalty : float
+        Penalty for each non-zero coefficient
+    """
+    if criterion == "bic":
+        return n_scans, np.log(n_scans)
+    if criterion == "aic":
+        return n_scans, 2
+    raise ValueError(f"criterion must be 'bic' or 'aic', got {criterion!r}.")
+
+
 def select_optimal_lambda(residuals, non_zero_count, n_scans, criterion="bic"):
     """Select optimal lambda based on the model selection criterion (BIC and AIC).
 
@@ -29,12 +55,8 @@ def select_optimal_lambda(residuals, non_zero_count, n_scans, criterion="bic"):
     index_optimal_lambda : int
         Index of the optimal lambda
     """
-    if criterion == "bic":
-        # BIC regularization curve
-        optimization_curve = n_scans * np.log(residuals) + np.log(n_scans) * non_zero_count
-    elif criterion == "aic":
-        # AIC regularization curve
-        optimization_curve = n_scans * np.log(residuals) + 2 * non_zero_count
+    n_obs, penalty = criterion_weights(n_scans, criterion)
+    optimization_curve = n_obs * np.log(residuals) + penalty * non_zero_count
 
     # Optimal lambda is given by the minimum of the optimization curve
     idx_optimal_lambda = np.argmin(optimization_curve)
