@@ -224,7 +224,7 @@ def solve_lars_batched(hrf, y, criterion="bic", device=None):
     """
     device = device or jax.devices()[0]
     n_scans, n_voxels = hrf.shape[1], y.shape[1]
-    n_obs, penalty = criterion_weights(n_scans, criterion)
+    n_obs, penalty = criterion_weights(hrf.shape[0], criterion)
     hrf = np.asarray(hrf, dtype=np.float64)
     gram = hrf.T @ hrf
     coefs = np.zeros((n_scans, n_voxels))

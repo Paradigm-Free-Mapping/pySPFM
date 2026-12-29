@@ -10,15 +10,15 @@ from pySPFM._solvers.fista import fista
 LGR = logging.getLogger("GENERAL")
 
 
-def criterion_weights(n_scans, criterion="bic"):
+def criterion_weights(n_obs, criterion="bic"):
     """Return the weights of the two terms of the model selection criterion.
 
     The criterion is ``n_obs * log(residuals) + penalty * non_zero_count``.
 
     Parameters
     ----------
-    n_scans : int
-        Number of scans
+    n_obs : int
+        Number of observations, i.e. the number of scans times the number of echoes
     criterion : str, optional
         "bic" or "aic", by default "bic"
 
@@ -30,13 +30,13 @@ def criterion_weights(n_scans, criterion="bic"):
         Penalty for each non-zero coefficient
     """
     if criterion == "bic":
-        return n_scans, np.log(n_scans)
+        return n_obs, np.log(n_obs)
     if criterion == "aic":
-        return n_scans, 2
+        return n_obs, 2
     raise ValueError(f"criterion must be 'bic' or 'aic', got {criterion!r}.")
 
 
-def select_optimal_lambda(residuals, non_zero_count, n_scans, criterion="bic"):
+def select_optimal_lambda(residuals, non_zero_count, n_obs, criterion="bic"):
     """Select optimal lambda based on the model selection criterion (BIC and AIC).
 
     Parameters
@@ -45,8 +45,8 @@ def select_optimal_lambda(residuals, non_zero_count, n_scans, criterion="bic"):
         Residuals of the model
     non_zero_count : ndarray
         Number of non-zero coefficients for each lambda
-    n_scans : int
-        Number of scans
+    n_obs : int
+        Number of observations, i.e. the number of scans times the number of echoes
     criterion : str, optional
         Criterion to find the optimal solution, by default "bic"
 
@@ -55,7 +55,7 @@ def select_optimal_lambda(residuals, non_zero_count, n_scans, criterion="bic"):
     index_optimal_lambda : int
         Index of the optimal lambda
     """
-    n_obs, penalty = criterion_weights(n_scans, criterion)
+    n_obs, penalty = criterion_weights(n_obs, criterion)
     optimization_curve = n_obs * np.log(residuals) + penalty * non_zero_count
 
     # Optimal lambda is given by the minimum of the optimization curve
@@ -138,7 +138,7 @@ def solve_regularization_path(x, y, n_lambdas, criterion="bic", use_fista=False,
         coefs = coef_path
     else:
         optimal_lambda_idx = select_optimal_lambda(
-            residuals, np.count_nonzero(coef_path, axis=0), n_scans, criterion
+            residuals, np.count_nonzero(coef_path, axis=0), x.shape[0], criterion
         )
         optimal_lambda = lambdas[optimal_lambda_idx]
         coefs = coef_path[:, optimal_lambda_idx]
