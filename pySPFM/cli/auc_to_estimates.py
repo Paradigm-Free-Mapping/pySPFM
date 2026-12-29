@@ -439,7 +439,7 @@ def auc_to_estimates(
 
     output_name = get_outname(output_filename, "aucThresholded", "nii.gz", use_bids)
     write_data(
-        auc,
+        np.where(auc_thr > 0, auc, 0),
         os.path.join(out_dir, output_name),
         masker,
         data_fn[0],

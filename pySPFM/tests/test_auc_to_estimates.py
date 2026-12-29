@@ -2,6 +2,8 @@
 
 import os.path as op
 
+import nibabel as nib
+import numpy as np
 import pytest
 
 from pySPFM.cli import auc_to_estimates
@@ -477,3 +479,53 @@ class TestGetKeywordDescriptionAUC:
         desc = utils.get_keyword_description("unknownKeyword123")
         assert "pySPFM output" in desc
         assert "unknownKeyword123" in desc
+
+
+@pytest.mark.parametrize(
+    ("thr", "strategy"), [(0, "static"), (0.5, "static"), (90, "static"), (90, "time")]
+)
+def test_auc_thresholded_output(tmp_path, thr, strategy):
+    """The aucThresholded file keeps the AUC over the threshold, and is zero elsewhere."""
+    rng = np.random.default_rng(0)
+    shape = (4, 4, 1, 30)
+    auc = rng.uniform(0.01, 0.99, size=shape)
+    roi = np.zeros(shape[:3])
+    roi[:2] = 1
+    arrays = {
+        "data": rng.normal(size=shape),
+        "auc": auc,
+        "brain": np.ones(shape[:3]),
+        "roi": roi,
+    }
+    files = {name: str(tmp_path / f"{name}.nii.gz") for name in arrays}
+    for name, array in arrays.items():
+        nib.Nifti1Image(array.astype(np.float64), np.eye(4)).to_filename(files[name])
+
+    percentile = thr >= 1
+    auc_to_estimates.auc_to_estimates(
+        data_fn=[files["data"]],
+        auc_fn=files["auc"],
+        mask_fn=[files["brain"], files["roi"]] if percentile else [files["brain"]],
+        output_filename="sub-01",
+        tr=2.0,
+        thr=thr,
+        thr_strategy=strategy,
+        out_dir=str(tmp_path),
+        n_jobs=1,
+        use_bids=True,
+        quiet=True,
+    )
+
+    limit = thr
+    if percentile:
+        axis = 0 if strategy == "time" else None
+        limit = np.percentile(auc[roi == 1], thr, axis=axis)
+    expected = np.where(auc > limit, auc, 0)
+    saved = nib.load(tmp_path / "sub-01_desc-aucThresholded.nii.gz").get_fdata()
+    np.testing.assert_allclose(saved, expected, atol=1e-5)
+    if thr:
+        assert 0 < np.count_nonzero(saved) < saved.size
+
+    # Activity is only estimated where the AUC passes the threshold
+    activity = nib.load(tmp_path / "sub-01_desc-activityInducing.nii.gz").get_fdata()
+    assert not np.any(activity[expected == 0])

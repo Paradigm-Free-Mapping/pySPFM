@@ -75,7 +75,7 @@ The outputs of the `auc_to_estimates` function are the same as for the single $\
 +-------------------------------------------+---------------------------------------------------------------------------------------------------+
 | Filename                                  | Content                                                                                           |
 +-------------------------------------------+---------------------------------------------------------------------------------------------------+
-| basename_pySPFM_aucThresholded.nii.gz     | Map of the thresholded AUC values                                                                 |
+| basename_pySPFM_aucThresholded.nii.gz     | AUC values over the threshold, and zero elsewhere                                                 |
 +-------------------------------------------+---------------------------------------------------------------------------------------------------+
 
 ```
