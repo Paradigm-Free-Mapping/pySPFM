@@ -303,4 +303,46 @@ Here is what the thresholded AUC time series would look like if we thresholded t
 :alt: Thresholded Stability Selection results
 ```
 
+## Stability selection from start to finish
+
+This example goes through all the steps with image files, as you would do with your own data. The simulated image has 50 gray matter voxels with the same eight brief events, and 50 white matter voxels that contain only noise.
+
+1. **Calculate the AUC** of every voxel and volume with `StabilitySelection`.
+2. **Set the threshold** from the white matter, where no activity is expected. The volumes with an AUC over its 95th percentile are kept.
+3. **Estimate the activity** of the volumes that were kept, with least squares.
+
+`auc_to_estimates` does steps 2 and 3. It needs two masks: one of the brain, and one of the region that sets the threshold.
+
+```{image} charts/stability_selection.png
+:alt: AUC of one voxel with the threshold from the white matter, the activity estimated for that voxel, and the activity of all the voxels
+```
+
+```{literalinclude} examples/stability_selection.py
+:language: python
+:end-before: "# Plot"
+```
+
+````{dropdown} Plotting code
+```{literalinclude} examples/stability_selection.py
+:language: python
+:start-at: "# Plot"
+```
+````
+
+The percentile sets the balance between missing events and keeping noise:
+
+| Percentile | Events found (of 8) | False volumes per gray matter voxel | Volumes kept per white matter voxel |
+|---|---|---|---|
+| 90 | 8.0 | 3.8 | 20 |
+| 95 | 7.7 | 0.5 | 10 |
+| 99 | 4.6 | 0.0 | 2 |
+
+Three things to keep in mind:
+
+- **Voxels without activity are never empty.** With the 95th percentile, 5% of the volumes in the white matter are kept by definition, which is 10 of 200. In the figure, they are scattered over time and mostly small, while the true events line up across voxels.
+- **Look for activity that agrees across voxels.** A single volume in a single voxel can be noise, such as the isolated points between the events in the bottom panel.
+- **Choose the region with care.** The threshold is only as good as the region it comes from. If the region contains activity, the threshold will be too high.
+
+The numbers change slightly between runs, because stability selection subsamples the data at random. With real data, erode the white matter mask so that it doesn't include voxels next to gray matter.
+
 [^1]: The sliders show the noiseless BOLD signal above the estimates. The shaded areas are the simulated periods of activity. The slider starts at the value of $\lambda$ that minimizes the BIC. The figures of this section and the next one are made with [regularization_path.py](https://github.com/Paradigm-Free-Mapping/pySPFM/blob/main/docs/examples/regularization_path.py).
