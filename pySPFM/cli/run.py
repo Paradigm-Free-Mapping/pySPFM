@@ -123,14 +123,18 @@ def _add_common_args(parser):
     )
 
 
-def _add_sparse_args(parser):
+_LARS_CRITERIA = ["bic", "aic"]
+_FISTA_CRITERIA = ["mad", "mad_update", "ut", "lut", "factor", "pcg", "eigval"]
+
+
+def _add_sparse_args(parser, criteria, default_criterion):
     """Add arguments specific to sparse deconvolution."""
     parser.add_argument(
         "--criterion",
         dest="criterion",
-        default="bic",
-        choices=["bic", "aic", "mad", "mad_update", "ut", "lut", "factor", "pcg", "eigval"],
-        help="Criterion for lambda selection (default: bic).",
+        default=default_criterion,
+        choices=criteria,
+        help="Criterion for lambda selection (default: %(default)s).",
     )
     parser.add_argument(
         "--max-iter",
@@ -222,7 +226,7 @@ def _get_parser():
         help="Run sparse deconvolution (SPFM).",
     )
     _add_common_args(sparse_parser)
-    _add_sparse_args(sparse_parser)
+    _add_sparse_args(sparse_parser, _LARS_CRITERIA + _FISTA_CRITERIA, "bic")
     sparse_parser.add_argument(
         "--weights",
         dest="weights",
@@ -242,7 +246,8 @@ def _get_parser():
         help="Run low-rank plus sparse deconvolution (SPLORA).",
     )
     _add_common_args(lowrank_parser)
-    _add_sparse_args(lowrank_parser)
+    # The low-rank plus sparse model is solved with FISTA, so it has no LARS criteria
+    _add_sparse_args(lowrank_parser, _FISTA_CRITERIA, "mad_update")
     lowrank_parser.add_argument(
         "--eigval-threshold",
         dest="eigval_threshold",
@@ -305,6 +310,41 @@ def _compute_mad(y, hrf_matrix, coef):
     return mad
 
 
+def _read_echoes(data_files, mask):
+    """Read one file per echo and concatenate them along the time axis.
+
+    Parameters
+    ----------
+    data_files : list of str
+        Input files, one per echo.
+    mask : str
+        Mask file.
+
+    Returns
+    -------
+    data : ndarray of shape (n_scans * n_echoes, n_voxels)
+        Data with the echoes concatenated along the time axis.
+    masker : nilearn.maskers.NiftiMasker or nilearn.maskers.NiftiLabelsMasker
+        Masker fitted on the first file.
+    n_scans : int
+        Number of scans in the first file.
+    """
+    data, masker = read_data(data_files[0], mask)
+    n_scans = data.shape[0]
+    if len(data_files) > 1:
+        data = np.vstack([data] + [read_data(data_fn, mask)[0] for data_fn in data_files[1:]])
+    return data, masker, n_scans
+
+
+def _check_echo_times(data_files, te):
+    """Raise an error if several input files do not come with one echo time each."""
+    if len(data_files) > 1 and len(te) != len(data_files):
+        raise ValueError(
+            f"Got {len(data_files)} input files but {len(te)} echo time(s). "
+            "Multi-echo data needs one echo time per input file (-te)."
+        )
+
+
 def _run_sparse(args, command_str, out_dir):
     """Run sparse deconvolution workflow.
 
@@ -326,17 +366,7 @@ def _run_sparse(args, command_str, out_dir):
     data_files = args.data
     n_echoes = len(data_files)
 
-    # Read the first file to get dimensions
-    data, masker = read_data(data_files[0], args.mask)
-    n_scans, n_voxels = data.shape
-
-    if n_echoes > 1:
-        # Multi-echo: concatenate along time axis
-        all_data = [data]
-        for data_fn in data_files[1:]:
-            echo_data, _ = read_data(data_fn, args.mask)
-            all_data.append(echo_data)
-        data = np.vstack(all_data)
+    data, masker, n_scans = _read_echoes(data_files, args.mask)
 
     # Load regressors if provided
     if args.regressors is not None:
@@ -441,7 +471,9 @@ def _run_sparse(args, command_str, out_dir):
             # MAD for this echo
             mad_echo_fn = f"{prefix}_desc-echo-{echo_num}_MAD.nii.gz"
             mad_echo_path = os.path.join(out_dir, mad_echo_fn)
-            mad_echo = _compute_mad(data[start_idx:end_idx, :], model.hrf_matrix_, model.coef_)
+            mad_echo = _compute_mad(
+                data[start_idx:end_idx, :], model.hrf_matrix_[start_idx:end_idx, :], model.coef_
+            )
             write_data(
                 mad_echo.reshape(1, -1),
                 mad_echo_path,
@@ -571,9 +603,10 @@ def _run_stability(args, command_str, out_dir):
 
     # Handle echo times
     te = args.te if args.te is not None else [0]
+    _check_echo_times(args.data, te)
 
-    # Read data
-    data, masker = read_data(args.data[0], args.mask)
+    # Read data (may be multi-echo)
+    data, masker, _ = _read_echoes(args.data, args.mask)
 
     # Create and fit the estimator
     model = StabilitySelection(

@@ -65,7 +65,8 @@ def select_lambda(hrf, y, criterion="ut", factor=1, pcg=0.7, lambda_echo=-1):
     update_lambda = False
     nt = hrf.shape[1]
 
-    # Use last echo to estimate noise
+    # Use only one echo (the last one by default) to estimate noise. 'pcg' needs all of them.
+    y_all = y
     if hrf.shape[0] > nt:
         if lambda_echo == -1:
             y = y[-nt:, :]
@@ -90,7 +91,7 @@ def select_lambda(hrf, y, criterion="ut", factor=1, pcg=0.7, lambda_echo=-1):
     elif criterion == "pcg":
         if pcg is None:
             raise ValueError("You must select a percentage to use the percentage criterion.")
-        max_lambda = np.mean(abs(np.dot(hrf.T, y)), axis=0)
+        max_lambda = np.mean(abs(np.dot(hrf.T, y_all)), axis=0)
         lambda_selection = max_lambda * pcg
     elif criterion == "eigval":
         random_signal = np.random.normal(loc=0.0, scale=np.mean(noise_estimate), size=y.shape)

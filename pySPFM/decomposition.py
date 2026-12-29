@@ -38,6 +38,9 @@ __all__ = [
 ]
 
 
+_FISTA_CRITERIA = ["mad", "mad_update", "ut", "lut", "factor", "pcg", "eigval"]
+
+
 class _BaseDeconvolution(DeconvolutionMixin, TransformerMixin, BaseEstimator):
     """Base class for hemodynamic deconvolution estimators.
 
@@ -296,7 +299,7 @@ class SparseDeconvolution(_BaseDeconvolution):
     """
 
     _lars_criteria = ["bic", "aic"]
-    _fista_criteria = ["mad", "mad_update", "ut", "lut", "factor", "pcg", "eigval"]
+    _fista_criteria = _FISTA_CRITERIA
 
     def __init__(
         self,
@@ -468,8 +471,9 @@ class SparseDeconvolution(_BaseDeconvolution):
         whole-brain data and avoids the per-voxel dispatch overhead. ``n_jobs``
         therefore has no effect here; it still applies to the LARS criteria.
         """
-        # Split the voxels only if they do not fit in the memory of a GPU. 'eigval' and
-        # 'mad_update' use all voxels to select lambda, so they are never split.
+        # Split the voxels only if they do not fit in the memory of a GPU. 'eigval' uses all
+        # voxels to select lambda, and 'mad_update' updates lambda until all voxels converge,
+        # so they are never split.
         size = n_voxels
         if is_gpu(device) and self.criterion not in ("eigval", "mad_update"):
             n_bytes = 4 * (2 * X.shape[0] + 8 * n_scans)
@@ -616,6 +620,8 @@ class LowRankPlusSparse(_BaseDeconvolution):
        mapping algorithm for EEG-informed fMRI." IEEE ISBI.
     """
 
+    _fista_criteria = _FISTA_CRITERIA
+
     def __init__(
         self,
         *,
@@ -664,8 +670,18 @@ class LowRankPlusSparse(_BaseDeconvolution):
         -------
         self : object
             Fitted estimator.
+
+        Raises
+        ------
+        ValueError
+            If ``criterion`` is not one of the FISTA criteria.
         """
         from scipy.linalg import svd
+
+        if self.criterion not in self._fista_criteria:
+            raise ValueError(
+                f"Invalid criterion '{self.criterion}'. Must be one of {self._fista_criteria}."
+            )
 
         X = np.asarray(X)
         if X.ndim == 1:

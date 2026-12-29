@@ -477,6 +477,14 @@ class TestLowRankPlusSparseCoverage:
         n_voxels = 10
         return np.random.randn(n_timepoints, n_voxels)
 
+    @pytest.mark.parametrize("criterion", ["bic", "aic", "unknown"])
+    def test_invalid_criterion(self, sample_data, criterion):
+        """Criteria that FISTA does not support must raise an informative error."""
+        from pySPFM import LowRankPlusSparse
+
+        with pytest.raises(ValueError, match=f"Invalid criterion '{criterion}'"):
+            LowRankPlusSparse(tr=2.0, criterion=criterion).fit(sample_data)
+
     def test_block_model(self, sample_data):
         """Test block model with LowRankPlusSparse."""
         from pySPFM import LowRankPlusSparse

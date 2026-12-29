@@ -63,3 +63,19 @@ def test_noise_estimate_recovers_known_sigma(nt):
 
     assert noise_estimate.shape == (2000,)
     assert np.isclose(np.median(noise_estimate), sigma, rtol=0.05)
+
+
+def test_pcg_uses_all_echoes():
+    """The maximum lambda of multi-echo data must be computed from all the echoes."""
+    nt, n_echoes, n_voxels = 50, 3, 4
+    rng = np.random.default_rng(0)
+    hrf = rng.normal(size=(nt * n_echoes, nt))
+    y = rng.normal(size=(nt * n_echoes, n_voxels))
+
+    lambda_, update_lambda, noise_estimate = select_lambda(hrf, y, criterion="pcg", pcg=0.5)
+
+    assert update_lambda is False
+    assert np.allclose(lambda_, 0.5 * np.mean(np.abs(hrf.T @ y), axis=0))
+    # The noise is still estimated from the last echo only
+    _, _, last_echo_noise = select_lambda(np.eye(nt), y[-nt:], criterion="mad")
+    assert np.allclose(noise_estimate, last_echo_noise)

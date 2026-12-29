@@ -3,6 +3,7 @@
 import os
 import tempfile
 
+import nibabel as nib
 import numpy as np
 import pytest
 
@@ -171,6 +172,88 @@ class TestCLIHelpers:
         assert np.all(mad >= 0)
 
 
+class TestCLIWorkflows:
+    """Run the workflows on small synthetic images."""
+
+    n_scans = 40
+    shape = (2, 2, 1)
+    te = [15.0, 30.0, 45.0]
+
+    @pytest.fixture
+    def echo_files(self, tmp_path):
+        """Write one image per echo, plus a mask, and return the data they contain."""
+        from pySPFM._solvers.hrf_generator import HRFMatrix
+
+        hrf = HRFMatrix(te=[te / 1000 for te in self.te])
+        hrf.generate_hrf(tr=2.0, n_scans=self.n_scans)
+        activity = np.zeros((self.n_scans, 4))
+        activity[10:13] = 1
+        signal = hrf.hrf_ @ activity
+        noise = np.random.default_rng(0).normal(scale=0.1 * signal.std(), size=signal.shape)
+        data = (signal + noise).astype(np.float32)
+
+        data_files = []
+        for echo, echo_data in enumerate(np.split(data, len(self.te))):
+            data_files.append(str(tmp_path / f"echo-{echo + 1}.nii.gz"))
+            img = nib.Nifti1Image(echo_data.T.reshape(*self.shape, -1), np.eye(4))
+            img.to_filename(data_files[-1])
+        mask_file = str(tmp_path / "mask.nii.gz")
+        nib.Nifti1Image(np.ones(self.shape, dtype=np.uint8), np.eye(4)).to_filename(mask_file)
+
+        return data_files, mask_file, data
+
+    def _load(self, path):
+        return nib.load(path).get_fdata().reshape(4, -1).T
+
+    def test_sparse_bids_multi_echo(self, echo_files, tmp_path):
+        """The BIDS outputs of multi-echo data must use the HRF of each echo."""
+        from pySPFM.cli.run import main
+
+        data_files, mask_file, data = echo_files
+        out_dir = tmp_path / "out"
+        argv = ["pySPFM", "sparse", "-i", *data_files, "-m", mask_file, "-o", "sub-01"]
+        argv += ["-d", str(out_dir), "--tr", "2.0", "-te", *map(str, self.te), "--bids"]
+        main(argv)
+
+        for echo, echo_data in enumerate(np.split(data, len(self.te)), start=1):
+            denoised = self._load(out_dir / f"sub-01_echo-{echo}_desc-denoised_bold.nii.gz")
+            mad = self._load(out_dir / f"sub-01_desc-echo-{echo}_MAD.nii.gz")
+            residuals = echo_data - denoised
+            expected = 1.4826 * np.median(np.abs(residuals - np.median(residuals, axis=0)), axis=0)
+
+            assert denoised.shape == (self.n_scans, 4)
+            assert np.allclose(mad, expected, rtol=1e-3)
+        assert (out_dir / "dataset_description.json").exists()
+
+    def test_lowrank_default_criterion(self, echo_files, tmp_path):
+        """The lowrank command must run without choosing a criterion."""
+        from pySPFM.cli.run import main
+
+        data_files, mask_file, _ = echo_files
+        out_dir = tmp_path / "out"
+        argv = ["pySPFM", "lowrank", "-i", data_files[0], "-m", mask_file, "-o", "sub-01"]
+        argv += ["-d", str(out_dir), "--tr", "2.0", "--max-iter", "3"]
+        main(argv)
+
+        for output in ("sparse", "lowrank"):
+            values = self._load(out_dir / f"sub-01_pySPFM_{output}.nii.gz")
+            assert values.shape == (self.n_scans, 4)
+            assert np.all(np.isfinite(values))
+
+    def test_lowrank_criteria(self, capsys):
+        """The lowrank command must match the estimator and reject the LARS criteria."""
+        from pySPFM import LowRankPlusSparse
+        from pySPFM.cli.run import _get_parser
+
+        argv = ["lowrank", "-i", "data.nii.gz", "-m", "mask.nii.gz", "-o", "out", "--tr", "2.0"]
+        args = _get_parser().parse_args(argv)
+        assert args.criterion == LowRankPlusSparse(tr=2.0).criterion
+
+        with pytest.raises(SystemExit):
+            _get_parser().parse_args([*argv, "--criterion", "bic"])
+        assert "invalid choice: 'bic'" in capsys.readouterr().err
+
+
 class TestMainNoCommand:
     """Test main function without command."""
 
@@ -290,3 +373,51 @@ class TestCLIMultiEchoArgs:
         )
 
         assert args.block_model is True
+
+
+class TestCLIMultiEchoInput:
+    """The stability command reads every input file."""
+
+    n_scans = 30
+    te = ["14.5", "38.5", "62.5"]
+
+    def _write_echoes(self, path, data):
+        """Write a mask and one file per echo from (n_echoes, n_scans) data of one voxel."""
+        mask = str(path / "mask.nii.gz")
+        nib.Nifti1Image(np.ones((1, 1, 1), dtype=np.uint8), np.eye(4)).to_filename(mask)
+        files = []
+        for echo_idx, echo in enumerate(data):
+            files.append(str(path / f"echo{echo_idx + 1}.nii.gz"))
+            img = nib.Nifti1Image(echo.reshape(1, 1, 1, -1).astype(np.float32), np.eye(4))
+            img.to_filename(files[-1])
+        return files, mask
+
+    def _run(self, path, data, te):
+        from pySPFM.cli.run import main
+
+        path.mkdir()
+        files, mask = self._write_echoes(path, data)
+        argv = ["pySPFM", "stability", "-i", *files, "-m", mask, "-o", "out", "-d", str(path)]
+        argv += ["--tr", "2.0", "-te", *te, "--n-surrogates", "5", "--bids"]
+        np.random.seed(0)
+        main(argv)
+        return path
+
+    def test_later_echoes_change_the_auc(self, tmp_path):
+        rng = np.random.default_rng(0)
+        data = rng.normal(size=(3, self.n_scans))
+        changed = data.copy()
+        changed[1:] = rng.normal(scale=5, size=(2, self.n_scans))
+
+        aucs = []
+        for name, echoes in (("a", data), ("b", changed)):
+            out_dir = self._run(tmp_path / name, echoes, te=self.te)
+            aucs.append(nib.load(out_dir / "out_desc-AUC.nii.gz").get_fdata())
+
+        assert aucs[0].shape == (1, 1, 1, self.n_scans)
+        assert not np.allclose(aucs[0], aucs[1])
+
+    def test_one_echo_time_per_file(self, tmp_path):
+        data = np.zeros((3, self.n_scans))
+        with pytest.raises(ValueError, match="one echo time per input file"):
+            self._run(tmp_path / "a", data, te=self.te[:2])
