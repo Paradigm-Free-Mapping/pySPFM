@@ -84,7 +84,7 @@ global_signal = model.low_rank_    # Global/structured component
 pySPFM sparse -i data.nii.gz -m mask.nii.gz -o output --tr 2.0
 
 # Low-rank + sparse decomposition
-pySPFM lowrank -i data.nii.gz -m mask.nii.gz -o output --tr 2.0
+pySPFM lowrank -i data.nii.gz -m mask.nii.gz -o output --tr 2.0 --criterion factor
 
 # Stability selection
 pySPFM stability -i data.nii.gz -m mask.nii.gz -o output --tr 2.0 --n-surrogates 50
