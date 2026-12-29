@@ -311,6 +311,28 @@ def _compute_mad(y, hrf_matrix, coef):
     return mad
 
 
+def _innovation_to_activity(innovation, hrf_matrix):
+    """Integrate the innovation signal of the block model into the activity-inducing signal.
+
+    Parameters
+    ----------
+    innovation : ndarray of shape (n_scans, n_voxels)
+        Estimated innovation signal.
+    hrf_matrix : ndarray of shape (n_timepoints, n_scans)
+        HRF convolution matrix of the block model, i.e. with the integrator.
+
+    Returns
+    -------
+    activity : ndarray of shape (n_scans, n_voxels)
+        Activity-inducing signal, in the units of the HRF matrix without the integrator.
+    """
+    # Both HRF matrices are normalized to a maximum of 1 in the first echo. Undoing the integrator
+    # gives the HRF matrix without it, times the ratio between the two normalizations.
+    first_echo = hrf_matrix[: innovation.shape[0]]
+    scale = np.abs(np.diff(first_echo, axis=1, append=0)).max()
+    return scale * np.cumsum(innovation, axis=0)
+
+
 def _read_echoes(data_files, mask):
     """Read one file per echo and concatenate them along the time axis.
 
@@ -414,27 +436,31 @@ def _run_sparse(args, command_str, out_dir):
         # BIDS naming convention
         coef_fn = f"{prefix}_desc-activityInducing.nii.gz"
         lambda_fn = f"{prefix}_desc-stat-lambda_statmap.nii.gz"
+        innov_fn = f"{prefix}_desc-innovation.nii.gz"
         output_keywords.append("activityInducing")
-
         if args.block_model:
-            # Save innovation signal for block model
-            innov_fn = f"{prefix}_desc-innovation.nii.gz"
             output_keywords.append("innovation")
     else:
         # Standard naming
         coef_fn = f"{prefix}_pySPFM_activityInducing.nii.gz"
+        innov_fn = f"{prefix}_pySPFM_innovation.nii.gz"
         lambda_fn = f"{prefix}_pySPFM_lambda.nii.gz"
+
+    # The block model estimates the innovation signal, and debiasing already integrates it
+    activity = model.coef_
+    if args.block_model and not args.debias:
+        activity = _innovation_to_activity(model.coef_, model.hrf_matrix_)
 
     # Save activity-inducing signal
     coef_path = os.path.join(out_dir, coef_fn)
-    write_data(model.coef_, coef_path, masker, data_files[0], command_str, use_bids=use_bids)
+    write_data(activity, coef_path, masker, data_files[0], command_str, use_bids=use_bids)
     LGR.info(f"Saved activity-inducing signal to {coef_fn}")
 
     # Save innovation signal for block model
-    if args.block_model and use_bids:
+    if args.block_model:
         innov_path = os.path.join(out_dir, innov_fn)
         # For block model, innovation is the derivative of activity-inducing
-        innovation = np.diff(model.coef_, axis=0, prepend=0)
+        innovation = np.diff(activity, axis=0, prepend=0)
         write_data(innovation, innov_path, masker, data_files[0], command_str, use_bids=use_bids)
         LGR.info(f"Saved innovation signal to {innov_fn}")
 

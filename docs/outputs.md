@@ -12,7 +12,7 @@ For single-echo data:
 +-------------------------------------------+---------------------------------------------------------------------------------------------------+
 | basename_pySPFM_denoised_bold.nii.gz      | Denoised BOLD signal (estimated activity-inducing signal convolved with the HRF)                  |
 +-------------------------------------------+---------------------------------------------------------------------------------------------------+
-| basename_desc-innovation.nii.gz           | Estimated innovation signal (if using the block model with `--bids`)                              |
+| basename_pySPFM_innovation.nii.gz         | Estimated innovation signal, the derivative of the activity-inducing signal (block model only)    |
 +-------------------------------------------+---------------------------------------------------------------------------------------------------+
 | basename_pySPFM_lambda.nii.gz             | Map of selected lambda values                                                                     |
 +-------------------------------------------+---------------------------------------------------------------------------------------------------+
