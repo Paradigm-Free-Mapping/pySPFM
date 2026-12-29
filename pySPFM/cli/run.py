@@ -520,10 +520,9 @@ def _run_lowrank(args, command_str, out_dir):
 
     # Handle echo times
     te = args.te if args.te is not None else [0]
-    _check_echo_times(args.data, te)
 
-    # Read data (may be multi-echo)
-    data, masker, n_scans = _read_echoes(args.data, args.mask)
+    # Read data
+    data, masker = read_data(args.data[0], args.mask)
 
     # Create and fit the estimator
     model = LowRankPlusSparse(
@@ -551,9 +550,11 @@ def _run_lowrank(args, command_str, out_dir):
 
     if use_bids:
         coef_fn = f"{prefix}_desc-sparse.nii.gz"
+        lowrank_fn = f"{prefix}_desc-lowrank.nii.gz"
         lambda_fn = f"{prefix}_desc-stat-lambda_statmap.nii.gz"
     else:
         coef_fn = f"{prefix}_pySPFM_sparse.nii.gz"
+        lowrank_fn = f"{prefix}_pySPFM_lowrank.nii.gz"
         lambda_fn = f"{prefix}_pySPFM_lambda.nii.gz"
 
     # Save sparse component
@@ -561,20 +562,10 @@ def _run_lowrank(args, command_str, out_dir):
     write_data(model.coef_, coef_path, masker, args.data[0], command_str, use_bids=use_bids)
     LGR.info(f"Saved sparse component to {coef_fn}")
 
-    # Save low-rank component, which has one time series per echo
-    n_echoes = len(args.data)
-    for echo_idx, data_fn in enumerate(args.data):
-        echo = f"_echo-{echo_idx + 1}" if n_echoes > 1 else ""
-        if use_bids:
-            lowrank_fn = f"{prefix}{echo}_desc-lowrank.nii.gz"
-        else:
-            lowrank_fn = f"{prefix}_pySPFM{echo}_lowrank.nii.gz"
-        low_rank = model.low_rank_
-        if n_echoes > 1:
-            low_rank = low_rank[echo_idx * n_scans : (echo_idx + 1) * n_scans, :]
-        lowrank_path = os.path.join(out_dir, lowrank_fn)
-        write_data(low_rank, lowrank_path, masker, data_fn, command_str, use_bids=use_bids)
-        LGR.info(f"Saved low-rank component to {lowrank_fn}")
+    # Save low-rank component
+    lowrank_path = os.path.join(out_dir, lowrank_fn)
+    write_data(model.low_rank_, lowrank_path, masker, args.data[0], command_str, use_bids=use_bids)
+    LGR.info(f"Saved low-rank component to {lowrank_fn}")
 
     # Save lambda values
     lambda_path = os.path.join(out_dir, lambda_fn)
