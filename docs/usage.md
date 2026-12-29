@@ -159,10 +159,12 @@ solver and support both univariate and multivariate modes:
 
 - `'eigval'`: Based on eigenvalue decomposition of the HRF matrix.
 
+(running-on-a-gpu)=
+
 ## Running on a GPU
 
 `SparseDeconvolution` can run on a GPU. Install `pySPFM` with
-[GPU support](installation.md#gpu-support) and it is used automatically. To choose the
+{ref}`GPU support <gpu-support>` and it is used automatically. To choose the
 device yourself, use `device`:
 
 ```python
@@ -191,12 +193,17 @@ programs, set the environment variable `XLA_PYTHON_CLIENT_PREALLOCATE=false`.
 
 pySPFM also provides a command-line interface for common workflows.
 
+```{note}
+The Python estimators debias the estimates by default. In the command line, add `--debias` to
+`pySPFM sparse` and `pySPFM lowrank` to do the same.
+```
+
 ### Sparse Deconvolution
 
 ```bash
 pySPFM sparse -i my_fmri_data.nii.gz -m my_mask.nii.gz \
     -o my_subject -d my_results_directory \
-    -tr 2.0 --criterion mad
+    --tr 2.0 --criterion mad
 ```
 
 With HRF model selection:
@@ -205,17 +212,17 @@ With HRF model selection:
 # Using the Glover HRF
 pySPFM sparse -i my_fmri_data.nii.gz -m my_mask.nii.gz \
     -o my_subject -d my_results_directory \
-    -tr 2.0 --criterion bic --hrf-model glover
+    --tr 2.0 --criterion bic --hrf glover
 
 # Using a custom HRF from file
 pySPFM sparse -i my_fmri_data.nii.gz -m my_mask.nii.gz \
     -o my_subject -d my_results_directory \
-    -tr 2.0 --criterion mad --hrf-model /path/to/my_hrf.1D
+    --tr 2.0 --criterion mad --hrf /path/to/my_hrf.1D
 
 # Using the block model for sustained activity
 pySPFM sparse -i my_fmri_data.nii.gz -m my_mask.nii.gz \
     -o my_subject -d my_results_directory \
-    -tr 2.0 --criterion factor --block
+    --tr 2.0 --criterion factor --block
 ```
 
 For multi-echo data:
@@ -224,7 +231,7 @@ For multi-echo data:
 pySPFM sparse -i echo1.nii.gz echo2.nii.gz echo3.nii.gz \
     -m my_mask.nii.gz -te 14.5 38.5 62.5 \
     -o my_subject -d my_results_directory \
-    -tr 2.0 --criterion mad
+    --tr 2.0 --criterion mad
 ```
 
 ### Stability Selection
@@ -236,8 +243,11 @@ problem across multiple subsampled surrogate datasets
 ```bash
 pySPFM stability -i my_fmri_data.nii.gz -m my_mask.nii.gz \
     -o my_subject_stability -d my_results_directory \
-    -tr 2.0 --n-surrogates 50
+    --tr 2.0 --n-surrogates 50
 ```
+
+Multi-echo data works in the same way as with `pySPFM sparse`: give one file per echo with `-i`, and
+the echo times with `-te`.
 
 ### Low-Rank Plus Sparse (SPLORA)
 
@@ -247,7 +257,17 @@ For decomposing fMRI data into low-rank (structured noise) and sparse (neural ac
 ```bash
 pySPFM lowrank -i my_fmri_data.nii.gz -m my_mask.nii.gz \
     -o my_subject_lowrank -d my_results_directory \
-    -tr 2.0 --criterion factor
+    --tr 2.0 --criterion factor
+```
+
+With multi-echo data, give one file and one echo time per echo. The low-rank component is the same
+in every echo, so there is one low-rank output file:
+
+```bash
+pySPFM lowrank -i echo1.nii.gz echo2.nii.gz echo3.nii.gz \
+    -m my_mask.nii.gz -te 14.5 38.5 62.5 \
+    -o my_subject_lowrank -d my_results_directory \
+    --tr 2.0 --criterion factor
 ```
 
 ### AUC to Estimates
@@ -288,7 +308,7 @@ auc_to_estimates(
 auc_to_estimates(
     data_fn=["echo1.nii.gz", "echo2.nii.gz", "echo3.nii.gz"],
     auc_fn="my_auc.nii.gz",
-    mask_fn=["my_mask.nii.gz"],
+    mask_fn=["my_mask.nii.gz", "my_roi_mask.nii.gz"],
     output_filename="my_subject_estimates",
     tr=2.0,
     te=[14.5, 38.5, 62.5],  # Echo times in ms
@@ -326,7 +346,7 @@ auc_to_estimates -i my_fmri_data.nii.gz -a my_auc.nii.gz \
 |-----------|-------------|
 | `-i, --input` | Input fMRI data file(s) |
 | `-a, --auc` | AUC map from stability selection |
-| `-m, --mask` | Brain mask and optional AUC thresholding mask (mask for the fMRI data and the AUC thresholding mask) |
+| `-m, --mask` | Brain mask and AUC thresholding mask. The second mask is required with a percentile threshold |
 | `-thr, --threshold` | Percentile threshold (1-100) or absolute threshold [0, 1) (i.e., 0 to less than 1). Default: 95 |
 | `--strategy` | Thresholding strategy: static or time (time-dependent). Default: static |
 | `-block, --block` | Estimate innovation signals (block model) |
@@ -346,7 +366,7 @@ auc_to_estimates -i my_fmri_data.nii.gz -a my_auc.nii.gz \
 
 ```bash
 auc_to_estimates -i echo1.nii.gz echo2.nii.gz echo3.nii.gz \
-    -a my_auc.nii.gz -m my_mask.nii.gz \
+    -a my_auc.nii.gz -m my_mask.nii.gz my_roi_mask.nii.gz \
     -o my_subject_estimates -d my_results_directory \
     -tr 2.0 -te 14.5 38.5 62.5 -thr 95
 ```
@@ -396,10 +416,10 @@ model = SparseDeconvolution(
 **Custom HRF file requirements:**
 
 - Format: Plain text file with one value per line (`.1D` or `.txt` extension)
-- Length: Must not exceed the number of scans in your data
+- Length: One value per volume of your data. Pad a shorter HRF with zeros at the end
 - Sampling: Should be sampled at the TR of your acquisition
 
-Example custom HRF file (`my_hrf.1D`):
+Example custom HRF file (`my_hrf.1D`) for a run with 11 volumes:
 ```
 0.0
 0.1
@@ -436,6 +456,11 @@ model_block = SparseDeconvolution(
 |-----------|-------------|-------------|
 | `block_model=False` | Activity-inducing | Neural events as impulses (spikes) |
 | `block_model=True` | Innovation | Sustained activity as step functions (blocks) |
+
+```{note}
+With `block_model=True` and the default `debias=True`, `coef_` holds the debiased
+activity-inducing signal. Set `debias=False` to get the innovation signal in `coef_`.
+```
 
 When `block_model=True`, the HRF matrix is modified to include an integrator
 (cumulative sum), which models sustained activity that starts at one timepoint
@@ -527,9 +552,10 @@ X = np.random.randn(200, 100)
 # Use block model for paradigm-free mapping of sustained activity
 model = SparseDeconvolution(
     tr=2.0,
-    block_model=True,  # Estimate innovation signals (step functions)
+    block_model=True,
     criterion="factor",
     factor=1.0,
+    debias=False,  # Keep the innovation signal instead of the debiased activity
 )
 model.fit(X)
 
@@ -569,12 +595,11 @@ X = np.random.randn(200, 100)
 model = StabilitySelection(
     tr=2.0,
     n_surrogates=50,      # Number of subsampled datasets
-    subsample_fraction=0.5,
 )
 model.fit(X)
 
 # Get the stability scores (AUC)
-auc = model.auc_
+auc = model.selection_frequency_
 ```
 
 ## References

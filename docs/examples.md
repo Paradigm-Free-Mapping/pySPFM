@@ -1,12 +1,38 @@
 # Examples
 
+## Recovering known events
+
+The simplest way to check a deconvolution is to simulate a signal in which you know when every event happened. This example places eight brief events in a 400-second run, convolves them with the SPM hemodynamic response function (HRF) and adds noise. `SparseDeconvolution` gets the BOLD signal and the HRF, but not the timing of the events.
+
+The simulated signal is built on a fine time grid instead of with the matrix that the model uses, so that the test does not assume its own answer. The HRF is passed as a file with one value per volume.
+
+```{literalinclude} examples/recover_events.py
+:language: python
+```
+
+```{image} charts/recover_events.png
+:alt: Simulated BOLD signal with the fitted signal, and the true events with the estimated activity
+```
+
+All eight events are found at the right volume. Three things are worth noticing:
+
+- **There are small false positives.** The estimate near 270 s follows a noise peak that looks like a hemodynamic response. A higher noise level gives more of them.
+- **Amplitudes are approximate.** An event is sometimes split over two neighboring volumes, which lowers its peak.
+- **Negative estimates are possible.** Use `positive=True` with one of the FISTA criteria if you only expect positive events.
+
+Change `scale` in the simulation to see how the estimates get worse as noise increases.
+
 ## Understanding the Impact of Regularization Parameter Selection
 
 The following example shows the effects of the selection of the regularization parameter on the estimated coefficients. A simulated signal was generated using a variety of block and spike activation patterns, and adding gaussian noise. The regularization path was solved using the LARS algorithm for both the spike and block models.
 
+```{note}
+This example uses functions from `pySPFM._solvers` to get the whole regularization path. They are internal and can change between versions. To analyze your data, use the estimators described in {doc}`usage`.
+```
+
 ```python
 import numpy as np
-from pySPFM.deconvolution.hrf_generator import HRFMatrix
+from pySPFM._solvers.hrf_generator import HRFMatrix
 
 n_scans = 760
 tr = 1
@@ -54,8 +80,8 @@ Here is a look at the simulated signal:
 Assuming that the data has already been read and normalized to percent signal change, the following code snippet shows how to solve the regularization path using the spike model:
 
 ```python
-from pySPFM.deconvolution.hrf_generator import HRFMatrix
-from pySPFM.deconvolution.lars import solve_regularization_path
+from pySPFM._solvers.hrf_generator import HRFMatrix
+from pySPFM._solvers.lars import solve_regularization_path
 
 n_scans = 760
 tr = 1
@@ -92,8 +118,8 @@ You can see how the maximum value of $\lambda$ returns no estimates, while the l
 The same can be done for the block model:
 
 ```python
-from pySPFM.deconvolution.hrf_generator import HRFMatrix
-from pySPFM.deconvolution.lars import solve_regularization_path
+from pySPFM._solvers.hrf_generator import HRFMatrix
+from pySPFM._solvers.lars import solve_regularization_path
 
 n_scans = 760
 tr = 1
@@ -130,15 +156,12 @@ You can see that the innovation signal captures the instances where the BOLD res
 To avoid having to select the regularization parameter manually, we can use the Stability Selection method. This method works by subsampling the data multiple times and solving the regularization path for each subsample. You can think of it as a cross-validation approach. This process provides a snapshot of which time points are selected more frequently. For each value of lambda, the method calculates the probability that every time point has a non-zero coefficient, based on how often it is selected across all runs. These probability curves (one per time point) are then used to calculate the area under the curve (AUC). The AUC serves as a proxy for how likely a time point is to have a non-zero coefficient across all possible lambdas, and therefore to be truly non-zero. The following code snippet shows how to use the Stability Selection method:
 
 ```python
-from pySPFM.deconvolution.hrf_generator import HRFMatrix
-from pySPFM.deconvolution.stability_selection import stability_selection
-n_lambdas = 100
-n_surrogates = 100
+from pySPFM import StabilitySelection
 
-hrf_generator = HRFMatrix(te=[0], block=False)
-hrf = hrf_generator.generate_hrf(tr=tr, n_scans=n_scans).hrf_
+model = StabilitySelection(tr=tr, n_lambdas=100, n_surrogates=100)
+model.fit(data[:, np.newaxis])
 
-auc = stability_selection(hrf, data, n_lambdas, n_surrogates)
+auc = model.selection_frequency_[:, 0]
 ```
 
 The AUC time series for the spike model is shown below:
