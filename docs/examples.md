@@ -63,7 +63,7 @@ The estimated activity rises and falls with the pictures. Keep in mind that:
 
 ### Mapping the activity of the whole brain
 
-The same model can run on every voxel, which gives an activation map for each volume. This script deconvolves the whole brain in the first run, without the timings. The first two maps show single moments: the middle of the first block of pictures and of the rest after it. The third map is the average of the maps in the middle of all eight blocks of pictures. Only this last step uses the timings, to choose which maps to average. For comparison, the map on the right comes from a general linear model (GLM) fitted to the whole run. The GLM is told when the pictures were on the screen, and maps the voxels whose signal was higher during pictures than during rest.
+The same model can run on every voxel, which gives an activation map for each volume. This script deconvolves the whole brain in the first run, without the timings. The first two maps show single moments: the middle of the first block of pictures and of the rest after it. The third map is the average of the maps in the middle of all eight blocks of pictures. The timings are only used after the deconvolution, to choose which volumes to show and average. For comparison, the map on the right comes from a general linear model (GLM) fitted to the whole run. The GLM is told when the pictures were on the screen, and maps the voxels whose signal was higher during pictures than during rest.
 
 ```{image} charts/activation_maps.png
 :alt: Brain maps of the estimated activity during the first block of pictures, during the rest after it and on average over eight blocks, next to the map of a GLM that uses the timings
