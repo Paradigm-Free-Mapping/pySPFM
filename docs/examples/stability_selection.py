@@ -131,4 +131,4 @@ handles = [
 ]
 labels = ["True events", "AUC or\nactivity", "Threshold"]
 axes[1, 1].legend(handles, labels, loc="center left")
-fig.savefig("stability_selection.png")
+fig.savefig("stability_selection_steps.png")

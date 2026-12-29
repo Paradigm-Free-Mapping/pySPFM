@@ -313,7 +313,7 @@ This example goes through all the steps with image files, as you would do with y
 
 `auc_to_estimates` does steps 2 and 3. It needs two masks: one of the brain, and one of the region that sets the threshold.
 
-```{image} charts/stability_selection.png
+```{image} charts/stability_selection_steps.png
 :alt: AUC of one voxel with the threshold from the white matter, the activity estimated for that voxel, and the activity of all the voxels
 ```
 
