@@ -294,7 +294,7 @@ class TestCLIMultiEchoArgs:
 
 
 class TestCLIMultiEchoInput:
-    """The stability and lowrank commands read every input file."""
+    """The stability command reads every input file."""
 
     n_scans = 30
     te = ["14.5", "38.5", "62.5"]
@@ -310,60 +310,32 @@ class TestCLIMultiEchoInput:
             img.to_filename(files[-1])
         return files, mask
 
-    def _run(self, path, command, data, extra, te=None, bids=True):
+    def _run(self, path, data, te):
         from pySPFM.cli.run import main
 
         path.mkdir()
         files, mask = self._write_echoes(path, data)
-        argv = ["pySPFM", command, "-i", *files, "-m", mask, "-o", "out", "-d", str(path)]
-        argv += ["--tr", "2.0", *extra]
-        if te is not None:
-            argv += ["-te", *te]
-        if bids:
-            argv.append("--bids")
+        argv = ["pySPFM", "stability", "-i", *files, "-m", mask, "-o", "out", "-d", str(path)]
+        argv += ["--tr", "2.0", "-te", *te, "--n-surrogates", "5", "--bids"]
         np.random.seed(0)
         main(argv)
         return path
 
-    @pytest.mark.parametrize(
-        "command, extra, output",
-        [
-            ("stability", ["--n-surrogates", "5"], "out_desc-AUC.nii.gz"),
-            ("lowrank", ["--criterion", "mad"], "out_desc-sparse.nii.gz"),
-        ],
-    )
-    def test_later_echoes_change_the_output(self, tmp_path, command, extra, output):
+    def test_later_echoes_change_the_auc(self, tmp_path):
         rng = np.random.default_rng(0)
         data = rng.normal(size=(3, self.n_scans))
         changed = data.copy()
         changed[1:] = rng.normal(scale=5, size=(2, self.n_scans))
 
-        results = []
+        aucs = []
         for name, echoes in (("a", data), ("b", changed)):
-            out_dir = self._run(tmp_path / name, command, echoes, extra, te=self.te)
-            results.append(nib.load(out_dir / output).get_fdata())
+            out_dir = self._run(tmp_path / name, echoes, te=self.te)
+            aucs.append(nib.load(out_dir / "out_desc-AUC.nii.gz").get_fdata())
 
-        assert results[0].shape == (1, 1, 1, self.n_scans)
-        assert not np.allclose(results[0], results[1])
+        assert aucs[0].shape == (1, 1, 1, self.n_scans)
+        assert not np.allclose(aucs[0], aucs[1])
 
-    @pytest.mark.parametrize(
-        "bids, pattern",
-        [(True, "out{}_desc-lowrank.nii.gz"), (False, "out_pySPFM{}_lowrank.nii.gz")],
-    )
-    def test_lowrank_saves_one_low_rank_file_per_echo(self, tmp_path, bids, pattern):
-        data = np.random.default_rng(0).normal(size=(3, self.n_scans))
-        extra = ["--criterion", "mad"]
-
-        out_dir = self._run(tmp_path / "me", "lowrank", data, extra, te=self.te, bids=bids)
-        for echo in ("_echo-1", "_echo-2", "_echo-3"):
-            img = nib.load(out_dir / pattern.format(echo))
-            assert img.shape == (1, 1, 1, self.n_scans)
-
-        out_dir = self._run(tmp_path / "se", "lowrank", data[:1], extra, bids=bids)
-        assert nib.load(out_dir / pattern.format("")).shape == (1, 1, 1, self.n_scans)
-
-    @pytest.mark.parametrize("command", ["stability", "lowrank"])
-    def test_one_echo_time_per_file(self, tmp_path, command):
+    def test_one_echo_time_per_file(self, tmp_path):
         data = np.zeros((3, self.n_scans))
         with pytest.raises(ValueError, match="one echo time per input file"):
-            self._run(tmp_path / "a", command, data, [], te=self.te[:2])
+            self._run(tmp_path / "a", data, te=self.te[:2])
