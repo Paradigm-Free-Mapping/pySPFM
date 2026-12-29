@@ -12,9 +12,9 @@ from datetime import datetime
 import numpy as np
 
 from pySPFM import __version__
-from pySPFM.cli._preprocessing import remove_regressors
+from pySPFM.cli._preprocessing import read_regressors, remove_regressors
 from pySPFM.io import read_data, read_spatial_map, write_data, write_json
-from pySPFM.utils import setup_loggers
+from pySPFM.utils import get_outname, setup_loggers
 
 LGR = logging.getLogger("GENERAL")
 RefLGR = logging.getLogger("REFERENCES")
@@ -174,8 +174,8 @@ def _add_sparse_args(parser, criteria, default_criterion):
         "--pcg",
         dest="pcg",
         type=float,
-        default=0.8,
-        help="Percentage of maximum lambda (default: 0.8).",
+        default=0.5,
+        help="Fraction of the maximum lambda, from 0 to 1 (default: 0.5).",
     )
     parser.add_argument(
         "--factor",
@@ -188,7 +188,10 @@ def _add_sparse_args(parser, criteria, default_criterion):
         "--regressors",
         dest="regressors",
         default=None,
-        help="Path to confound regressors file (.txt, .csv, or .tsv).",
+        help=(
+            "Path to confound regressors file (.txt, .csv, or .tsv), with one row per scan. The "
+            "first row can have the names of the columns."
+        ),
     )
     parser.add_argument(
         "--device",
@@ -392,7 +395,7 @@ def _run_sparse(args, command_str, out_dir):
     # Load regressors if provided
     if args.regressors is not None:
         LGR.info(f"Loading regressors from {args.regressors}")
-        regressors = np.genfromtxt(args.regressors)
+        regressors = read_regressors(args.regressors, n_scans)
         data = remove_regressors(data, regressors, n_scans, n_echoes)
 
     # Load per-voxel weight map if provided (multivariate mode only)
@@ -472,61 +475,33 @@ def _run_sparse(args, command_str, out_dir):
     # Compute and save denoised BOLD
     denoised = model.get_fitted_signal()
 
-    if n_echoes > 1 and use_bids:
-        # Multi-echo BIDS: save per-echo denoised and MAD
-        for echo_idx in range(n_echoes):
-            echo_num = echo_idx + 1
-            start_idx = echo_idx * n_scans
-            end_idx = (echo_idx + 1) * n_scans
-
-            # Denoised BOLD for this echo
-            denoised_echo_fn = f"{prefix}_echo-{echo_num}_desc-denoised_bold.nii.gz"
-            denoised_echo_path = os.path.join(out_dir, denoised_echo_fn)
-            write_data(
-                denoised[start_idx:end_idx, :],
-                denoised_echo_path,
-                masker,
-                data_files[echo_idx],
-                command_str,
-                use_bids=use_bids,
-            )
-            LGR.info(f"Saved denoised BOLD for echo {echo_num} to {denoised_echo_fn}")
-            output_keywords.append(f"echo-{echo_num}_denoised_bold")
-
-            # MAD for this echo
-            mad_echo_fn = f"{prefix}_desc-echo-{echo_num}_MAD.nii.gz"
-            mad_echo_path = os.path.join(out_dir, mad_echo_fn)
-            mad_echo = _compute_mad(data[start_idx:end_idx, :], denoised[start_idx:end_idx, :])
-            write_data(
-                mad_echo.reshape(1, -1),
-                mad_echo_path,
-                masker,
-                data_files[echo_idx],
-                command_str,
-                use_bids=use_bids,
-            )
-            LGR.info(f"Saved MAD for echo {echo_num} to {mad_echo_fn}")
-            output_keywords.append(f"echo-{echo_num}_MAD")
-    else:
-        # Single-echo or non-BIDS
-        if use_bids:
-            denoised_fn = f"{prefix}_desc-denoised_bold.nii.gz"
-            mad_fn = f"{prefix}_desc-MAD.nii.gz"
+    # One file of denoised BOLD and one of MAD per echo
+    for echo_idx in range(n_echoes):
+        echo = slice(echo_idx * n_scans, (echo_idx + 1) * n_scans)
+        if n_echoes == 1:
+            denoised_fn = get_outname(prefix, "denoised_bold", "nii.gz", use_bids)
+            mad_fn = get_outname(prefix, "MAD", "nii.gz", use_bids)
         else:
-            denoised_fn = f"{prefix}_pySPFM_denoised_bold.nii.gz"
-            mad_fn = f"{prefix}_pySPFM_MAD.nii.gz"
+            label = f"echo-{echo_idx + 1}"
+            echo_prefix = f"{prefix}_{label}"
+            denoised_fn = get_outname(echo_prefix, "denoised_bold", "nii.gz", use_bids)
+            if use_bids:
+                mad_fn = get_outname(prefix, f"{label}_MAD", "nii.gz", use_bids)
+            else:
+                mad_fn = get_outname(echo_prefix, "MAD", "nii.gz", use_bids)
+            output_keywords += [f"{label}_denoised_bold", f"{label}_MAD"]
 
-        denoised_path = os.path.join(out_dir, denoised_fn)
-        write_data(denoised, denoised_path, masker, data_files[0], command_str, use_bids=use_bids)
-        LGR.info(f"Saved denoised BOLD to {denoised_fn}")
-
-        # Compute and save MAD
-        mad = _compute_mad(data, denoised)
-        mad_path = os.path.join(out_dir, mad_fn)
-        write_data(
-            mad.reshape(1, -1), mad_path, masker, data_files[0], command_str, use_bids=use_bids
-        )
-        LGR.info(f"Saved MAD to {mad_fn}")
+        mad = _compute_mad(data[echo], denoised[echo]).reshape(1, -1)
+        for values, filename in ((denoised[echo], denoised_fn), (mad, mad_fn)):
+            write_data(
+                values,
+                os.path.join(out_dir, filename),
+                masker,
+                data_files[echo_idx],
+                command_str,
+                use_bids=use_bids,
+            )
+            LGR.info(f"Saved {filename}")
 
     # Write BIDS dataset_description.json if using BIDS
     if use_bids:
@@ -558,7 +533,7 @@ def _run_lowrank(args, command_str, out_dir):
     # Load regressors if provided
     if args.regressors is not None:
         LGR.info(f"Loading regressors from {args.regressors}")
-        regressors = np.genfromtxt(args.regressors)
+        regressors = read_regressors(args.regressors, n_scans)
         data = remove_regressors(data, regressors, n_scans, len(args.data))
 
     # Create and fit the estimator
@@ -571,6 +546,7 @@ def _run_lowrank(args, command_str, out_dir):
         eigval_threshold=args.eigval_threshold,
         debias=args.debias,
         group=args.group,
+        pcg=args.pcg,
         factor=args.factor,
         max_iter=args.max_iter,
         min_iter=args.min_iter,

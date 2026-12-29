@@ -1,8 +1,9 @@
 """Tests for preprocessing utilities."""
 
 import numpy as np
+import pytest
 
-from pySPFM.cli._preprocessing import remove_regressors
+from pySPFM.cli._preprocessing import read_regressors, remove_regressors
 
 
 class TestRemoveRegressors:
@@ -136,3 +137,37 @@ class TestRemoveRegressors:
         # Correlation should be much lower after cleaning
         assert np.all(corr_after < corr_before)
         assert np.all(corr_after < 0.1)  # Should be nearly uncorrelated
+
+
+class TestReadRegressors:
+    """Tests for the read_regressors function."""
+
+    values = np.random.default_rng(0).normal(size=(12, 3))
+
+    @pytest.mark.parametrize("header", [False, True])
+    @pytest.mark.parametrize("delimiter", [",", "\t", " ", "  ", ", "])
+    @pytest.mark.parametrize("n_columns", [1, 3])
+    def test_formats(self, tmp_path, delimiter, header, n_columns):
+        values = self.values[:, :n_columns]
+        names = delimiter.join(["trans_x", "csf", "rot_z"][:n_columns])
+        path = tmp_path / "regressors.txt"
+        np.savetxt(path, values, delimiter=delimiter, header=names if header else "", comments="")
+        np.testing.assert_allclose(read_regressors(path, 12), values)
+
+    def test_comments(self, tmp_path):
+        path = tmp_path / "regressors.1D"
+        np.savetxt(path, self.values, header="a comment")
+        np.testing.assert_allclose(read_regressors(path, 12), self.values)
+
+    def test_missing_values(self, tmp_path):
+        """The first derivatives in the confounds of fMRIPrep start with n/a."""
+        path = tmp_path / "confounds.tsv"
+        path.write_text("csf\tcsf_derivative1\n1.0\tn/a\n2.0\t1.0\n")
+        with pytest.raises(ValueError, match="columns: csf_derivative1"):
+            read_regressors(path, 2)
+
+    def test_number_of_rows(self, tmp_path):
+        path = tmp_path / "regressors.txt"
+        np.savetxt(path, self.values)
+        with pytest.raises(ValueError, match="12 rows of values, but the data has 20 scans"):
+            read_regressors(path, 20)

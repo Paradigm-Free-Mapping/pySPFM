@@ -242,7 +242,7 @@ def fista(
     min_iter=10,
     tol=1e-6,
     group=0.2,
-    pcg=0.8,
+    pcg=0.5,
     factor=10,
     lambda_echo=-1,
     use_pylops=False,
@@ -273,7 +273,7 @@ def fista(
     group : float, optional
         Grouping (l2,1-norm) regularization parameter, by default 0.2
     pcg : float, optional
-        Percentage of the maximum lambda possible to use as lambda, by default 0.8
+        Percentage of the maximum lambda possible to use as lambda, by default 0.5
     factor : int, optional
         Factor of the estimate of the level of noise to use as lambda, by default 10
     lambda_echo : int, optional

@@ -400,6 +400,44 @@ class TestCLIWorkflows:
         assert "invalid choice: 'bic'" in capsys.readouterr().err
 
 
+class TestSparseOutputsPerEcho:
+    """Each echo has its own denoised BOLD and MAD files, with and without --bids."""
+
+    n_scans = 30
+
+    @pytest.mark.parametrize("bids", [False, True])
+    def test_files_per_echo(self, tmp_path, bids):
+        from pySPFM import SparseDeconvolution
+        from pySPFM.cli.run import _compute_mad, main
+
+        data = np.random.default_rng(0).normal(size=(3, self.n_scans, 4)).astype(np.float32)
+        files = [str(tmp_path / f"echo{i + 1}.nii.gz") for i in range(3)]
+        for echo, path in zip(data, files, strict=True):
+            nib.Nifti1Image(echo.T.reshape(2, 2, 1, -1), np.eye(4)).to_filename(path)
+        mask = str(tmp_path / "mask.nii.gz")
+        nib.Nifti1Image(np.ones((2, 2, 1), np.uint8), np.eye(4)).to_filename(mask)
+
+        out = tmp_path / "out"
+        argv = ["pySPFM", "sparse", "-i", *files, "-m", mask, "-o", "x", "-d", str(out)]
+        argv += ["--tr", "2", "-te", "15", "30", "45", "--criterion", "mad", "--debias"]
+        main(argv + (["--bids"] if bids else []))
+
+        stacked = np.vstack(data)
+        model = SparseDeconvolution(tr=2.0, te=[15, 30, 45], criterion="mad").fit(stacked)
+        fitted = np.split(model.get_fitted_signal(), 3)
+        for i in range(3):
+            if bids:
+                names = f"x_echo-{i + 1}_desc-denoised_bold", f"x_desc-echo-{i + 1}_MAD"
+            else:
+                names = f"x_echo-{i + 1}_pySPFM_denoised_bold", f"x_echo-{i + 1}_pySPFM_MAD"
+            denoised, mad = (
+                nib.load(out / f"{name}.nii.gz").get_fdata().reshape(4, -1).T for name in names
+            )
+            np.testing.assert_allclose(denoised, fitted[i], atol=1e-3)
+            np.testing.assert_allclose(mad[0], _compute_mad(data[i], fitted[i]), atol=1e-3)
+        assert len(list(out.glob("*denoised_bold*"))) == len(list(out.glob("*MAD*"))) == 3
+
+
 class TestSilentErrors:
     """Options and inputs that used to be ignored without an error."""
 
@@ -465,6 +503,23 @@ class TestSilentErrors:
     def test_sparse_needs_echo_times(self, files, tmp_path):
         with pytest.raises(ValueError, match="one echo time per input file"):
             self._run("sparse", files["echoes"], files, tmp_path / "out")
+
+    def test_lowrank_pcg(self, files, tmp_path):
+        from pySPFM import LowRankPlusSparse
+
+        inputs = files["echoes"][:1]
+        data = nib.load(inputs[0]).get_fdata()[:, 0, 0].T
+        lambdas = []
+        for pcg in (0.2, 0.6):
+            out = tmp_path / str(pcg)
+            extra = ("--criterion", "pcg", "--pcg", str(pcg), "--bids")
+            self._run("lowrank", inputs, files, out, *extra)
+            lambdas.append(nib.load(out / "out_desc-stat-lambda_statmap.nii.gz").get_fdata())
+            model = LowRankPlusSparse(
+                tr=2.0, criterion="pcg", pcg=pcg, debias=False, max_iter=400, min_iter=50
+            ).fit(data)
+            np.testing.assert_allclose(lambdas[-1].ravel(), model.lambda_, rtol=1e-3)
+        assert not np.allclose(*lambdas)
 
     def test_lowrank_regressors(self, files, tmp_path):
         from pySPFM import LowRankPlusSparse
