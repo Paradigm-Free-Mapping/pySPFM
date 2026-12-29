@@ -18,7 +18,8 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
 ]
 license = {file = "LICENSE"}
-requires-python = ">=3.10"
+# Upper bound: the pinned jaxlib has no Python 3.14 wheels; raise it with the pin below
+requires-python = ">=3.10,<3.14"
 keywords = [
     "fmri",
     "deconvolution",
@@ -52,7 +53,7 @@ dynamic = ["version"]
 Homepage = "https://github.com/Paradigm-Free-Mapping/pySPFM"
 Documentation = "https://pySPFM.readthedocs.io"
 Repository = "https://github.com/Paradigm-Free-Mapping/pySPFM"
-Changelog = "https://github.com/Paradigm-Free-Mapping/pySPFM/blob/main/CHANGELOG.md"
+Changelog = "https://github.com/Paradigm-Free-Mapping/pySPFM/releases"
 
 [project.optional-dependencies]
 # GPU support on Linux with an NVIDIA GPU; keep the version equal to the jax pin above
