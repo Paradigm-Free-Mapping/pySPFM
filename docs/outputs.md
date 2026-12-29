@@ -25,7 +25,7 @@ For single-echo data:
 
 ```
 
-For multi-echo data, the outputs are the same as for single-echo data, but with a file for each echo in the case of the denoised BOLD signal and the MAD.
+For multi-echo data, the outputs are the same as for single-echo data, but with a file for each echo in the case of the denoised BOLD signal and the MAD. The `lowrank` command also saves one low-rank file per echo.
 
 ## Outputs with stability selection
 
