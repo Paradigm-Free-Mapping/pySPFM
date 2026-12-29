@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from pySPFM._solvers.hrf_generator import HRFMatrix
 from pySPFM._solvers.select_lambda import select_lambda
 
 
@@ -79,3 +80,48 @@ def test_pcg_uses_all_echoes():
     # The noise is still estimated from the last echo only
     _, _, last_echo_noise = select_lambda(np.eye(nt), y[-nt:], criterion="mad")
     assert np.allclose(noise_estimate, last_echo_noise)
+
+
+@pytest.mark.parametrize("criterion", ["mad", "ut", "lut", "factor"])
+@pytest.mark.parametrize("block", [False, True])
+def test_multi_echo_threshold_matches_noise_of_all_echoes(criterion, block):
+    """Lambda must have the same ratio to the noise in H^T y as with single-echo data."""
+    nt, n_voxels, te = 200, 500, [14.5, 38.5, 62.5]
+    rng = np.random.default_rng(0)
+    shared = rng.normal(size=(nt, n_voxels))
+    # Part of the noise is common to all the echoes, as physiological noise is
+    y = np.vstack([t / 20 * (shared + rng.normal(size=(nt, n_voxels))) for t in te])
+    hrf_se = HRFMatrix(te=[0], block=block).generate_hrf(tr=2, n_scans=nt).hrf_
+    hrf_me = HRFMatrix(te=te, block=block).generate_hrf(tr=2, n_scans=nt).hrf_
+
+    ratios = []
+    for hrf, data in ((hrf_se, y[:nt]), (hrf_me, y)):
+        lambda_, _, _ = select_lambda(hrf, data, criterion=criterion, factor=2)
+        ratios.append(np.median(lambda_) / np.std(hrf[:, 50] @ data))
+
+    assert np.isclose(ratios[0], ratios[1], rtol=0.1)
+
+
+def test_lambda_echo_uses_a_single_echo():
+    """An explicit echo must be the only source of the noise estimate."""
+    nt = 200
+    y = np.random.default_rng(0).normal(size=(nt * 2, 3)) * np.repeat([1, 4], nt)[:, np.newaxis]
+    hrf = np.vstack([np.eye(nt), 2 * np.eye(nt)])
+
+    lambda_, _, _ = select_lambda(hrf, y, criterion="mad", lambda_echo=1)
+
+    assert np.allclose(lambda_, select_lambda(np.eye(nt), y[:nt], criterion="mad")[0])
+
+
+def test_mad_update_keeps_the_noise_of_one_echo():
+    """'mad_update' compares its noise estimate with the residuals of the last echo."""
+    nt = 200
+    y = np.random.default_rng(0).normal(size=(nt * 2, 3))
+    hrf = np.vstack([np.eye(nt), 2 * np.eye(nt)])
+
+    lambda_, update_lambda, noise_estimate = select_lambda(hrf, y, criterion="mad_update")
+
+    assert update_lambda is True
+    last_echo = select_lambda(np.eye(nt), y[nt:], criterion="mad")[0]
+    assert np.allclose(noise_estimate, last_echo)
+    assert np.allclose(lambda_, last_echo)
