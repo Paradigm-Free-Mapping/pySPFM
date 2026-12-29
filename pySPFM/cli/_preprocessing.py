@@ -4,7 +4,76 @@ This module contains functions for data preprocessing operations
 such as regressor removal from fMRI data.
 """
 
+from pathlib import Path
+
 import numpy as np
+
+
+def _is_number(value):
+    """Check if a string can be read as a number."""
+    try:
+        float(value)
+    except ValueError:
+        return False
+    return True
+
+
+def read_regressors(regressors_fn, n_scans):
+    """Read confound regressors from a text file.
+
+    Columns can be separated by commas, tabs or spaces, and the file can start with a row of
+    column names.
+
+    Parameters
+    ----------
+    regressors_fn : str or path
+        Path to the file, with one row per scan and one column per regressor.
+    n_scans : int
+        Number of scans of the data.
+
+    Returns
+    -------
+    regressors : ndarray of shape (n_scans, n_regressors)
+        Confound regressors.
+
+    Raises
+    ------
+    ValueError
+        If the file does not have one row per scan, or has missing or non-numeric values.
+    """
+    text = Path(regressors_fn).read_text(encoding="utf-8-sig")
+    lines = [line.split("#")[0].rstrip("\r\n ") for line in text.splitlines()]
+    lines = [line for line in lines if line.strip()]
+    if not lines:
+        raise ValueError(f"The regressors file {regressors_fn} is empty.")
+
+    delimiter = next((char for char in ",\t" if char in lines[0]), None)
+    rows = [[value.strip() for value in line.split(delimiter)] for line in lines]
+
+    # Column names are the only text allowed, and only in the first row
+    names = [str(i + 1) for i in range(len(rows[0]))]
+    if not any(_is_number(value) for value in rows[0]):
+        names = rows.pop(0)
+
+    if len(rows) != n_scans:
+        raise ValueError(
+            f"The regressors file {regressors_fn} has {len(rows)} rows of values, but the data "
+            f"has {n_scans} scans."
+        )
+    if any(len(row) != len(names) for row in rows):
+        raise ValueError(f"The rows of the regressors file {regressors_fn} differ in length.")
+
+    regressors = np.array(
+        [[float(value) if _is_number(value) else np.nan for value in row] for row in rows]
+    )
+    invalid = ~np.all(np.isfinite(regressors), axis=0)
+    if np.any(invalid):
+        columns = ", ".join(name for name, bad in zip(names, invalid, strict=True) if bad)
+        raise ValueError(
+            f"The regressors file {regressors_fn} has missing or non-numeric values in these "
+            f"columns: {columns}. Remove the columns or fill in the values."
+        )
+    return regressors
 
 
 def remove_regressors(data, regressors, n_scans, n_echoes=1):

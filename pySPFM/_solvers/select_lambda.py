@@ -80,7 +80,7 @@ def select_lambda(hrf, y, criterion="ut", factor=1, pcg=0.7, lambda_echo=-1):
         \\mathbf{y} - \\mathbf{Hs} \\|_2^2 \\lambda_n}}`.
     - 'pcg' : percentage of the maximum lambda possible to use as lambda.
         :math:`\\lambda = \\textrm{pcg} * \\lambda_{max}`,
-        where :math:`\\lambda_{max}= \\| \\mathbf{H}^T \\mathbf{y} \\|` and
+        where :math:`\\lambda_{max}= \\| \\mathbf{H}^T \\mathbf{y} \\|_{\\infty}` and
         :math:`0 \\leq \\textrm{pcg} \\leq 1`
     - 'factor' : factor of the estimate of the level of noise to use as lambda.
         :math:`\\lambda = \\textrm{factor} * \\sigma, with 0 \\leq \\textrm{factor} \\leq 1`
@@ -115,7 +115,7 @@ def select_lambda(hrf, y, criterion="ut", factor=1, pcg=0.7, lambda_echo=-1):
     elif criterion == "pcg":
         if pcg is None:
             raise ValueError("You must select a percentage to use the percentage criterion.")
-        max_lambda = np.mean(abs(np.dot(hrf.T, y_all)), axis=0)
+        max_lambda = np.max(np.abs(np.dot(hrf.T, y_all)), axis=0)
         lambda_selection = max_lambda * pcg
     elif criterion == "eigval":
         random_signal = np.random.normal(loc=0.0, scale=np.mean(noise), size=y.shape)

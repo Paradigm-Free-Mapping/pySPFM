@@ -253,7 +253,8 @@ def do_debias_spike(hrf, y, estimates_matrix, group=False, group_dist=3, non_neg
     group_dist : int, optional
         Minimum number of TRs in between of the peaks found, by default 3
     non_negative : bool, optional
-        Whether to perform non-negative least squares or not, by default False
+        Whether to keep only activations, by default False. Their coefficients are positive with
+        single-echo data, and negative with multi-echo data, whose HRF is negative.
 
     Returns
     -------
@@ -271,15 +272,9 @@ def do_debias_spike(hrf, y, estimates_matrix, group=False, group_dist=3, non_neg
         hrf_events = hrf[:, index_events_opt]
 
     if non_negative:
-        # If the first value of the hrf is negative, then it's multi-echo data
-        if hrf_events[0, 0] < 0:
-            multi_echo = True
-            hrf_events = -hrf_events
-        coef_ls_fitdebias, _, _, _ = sci.optimize.nnls(hrf_events, y.T, cond=None)
-        # Flip the sign back on the coefficients if multi-echo
-        if multi_echo:
-            coef_ls_fitdebias = -coef_ls_fitdebias
-
+        # The HRF of multi-echo data is negative, so activations have negative coefficients
+        sign = np.sign(hrf.flat[np.argmax(np.abs(hrf))])
+        coef_ls_fitdebias = sign * sci.optimize.nnls(sign * hrf_events, y)[0]
     else:
         coef_ls_fitdebias, _, _, _ = sci.linalg.lstsq(hrf_events, y.T, cond=None)
 
@@ -318,7 +313,8 @@ def debiasing_spike(
     group_dist : int, optional
         Minimum number of TRs in between of the peaks found, by default 3
     non_negative : bool, optional
-        Whether to perform non-negative least squares or not, by default False
+        Whether to keep only activations, by default False. Their coefficients are positive with
+        single-echo data, and negative with multi-echo data, whose HRF is negative.
 
     Returns
     -------

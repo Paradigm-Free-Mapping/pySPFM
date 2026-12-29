@@ -504,6 +504,25 @@ class TestSparseDeconvolutionCoverage:
 
         assert model.coef_.shape == sample_data.shape
 
+    @pytest.mark.parametrize("te", [None, [15, 30, 45]])
+    def test_positive_debias(self, te):
+        """Debiasing recovers activations and leaves out deactivations."""
+        from pySPFM import SparseDeconvolution
+        from pySPFM._solvers.hrf_generator import HRFMatrix
+
+        hrf = HRFMatrix(te=te or [0], block=False).generate_hrf(tr=2.0, n_scans=80).hrf_
+        sign = -1 if te else 1
+        activity = np.zeros((80, 2))
+        activity[[0, 20], :] = sign * np.array([1, 2])
+        activity[50] = -sign
+        noise = np.random.default_rng(0).normal(scale=0.02, size=(len(hrf), 2))
+
+        model = SparseDeconvolution(tr=2.0, te=te, criterion="ut", positive=True)
+        model.fit(hrf @ activity + noise)
+
+        assert np.all(sign * model.coef_ >= 0)
+        np.testing.assert_allclose(model.coef_[18:23].sum(axis=0), activity[20], rtol=0.15)
+
     def test_aic_criterion(self, sample_data):
         """Test AIC criterion."""
         from pySPFM import SparseDeconvolution

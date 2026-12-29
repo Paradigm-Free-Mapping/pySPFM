@@ -239,7 +239,8 @@ class SparseDeconvolution(_BaseDeconvolution):
         When ``group > 0``, the solver operates on all voxels jointly
         (multivariate mode) and requires a FISTA-compatible criterion.
     pcg : float, default=0.8
-        Percentage of maximum lambda to use (for criterion='pcg').
+        Fraction of the maximum lambda, above which all estimates of a voxel are zero, to
+        use as lambda (for criterion='pcg').
     factor : float, default=1.0
         Factor to multiply noise estimate for lambda selection.
     max_iter : int, default=400
@@ -252,7 +253,10 @@ class SparseDeconvolution(_BaseDeconvolution):
         has no effect on them.
         In multivariate mode, computation is inherently joint.
     positive : bool, default=False
-        If True, enforce non-negative coefficients.
+        If True, keep only activations, i.e. increases of the BOLD signal. Their coefficients
+        are positive with single-echo data, and negative with multi-echo data, where they are
+        changes in R2*. The 'bic' and 'aic' criteria and the debiasing step of the block model
+        don't apply this constraint.
     weights : ndarray of shape (n_voxels,), default=None
         Per-voxel weight map modulating the multivariate (L2,1 + L1 mixed-norm)
         penalty in multivariate mode (``group > 0``), adaptive-LASSO style: the
@@ -617,6 +621,11 @@ class LowRankPlusSparse(_BaseDeconvolution):
         If True, perform debiasing step to recover true amplitude.
     group : float, default=0.0
         Weight for spatial grouping (L2,1-norm). Range [0, 1].
+    pcg : float, default=0.8
+        Fraction of the maximum lambda, above which all estimates of a voxel are zero, to
+        use as lambda (for criterion='pcg').
+    factor : float, default=1.0
+        Factor to multiply noise estimate for lambda selection.
     max_iter : int, default=100
         Maximum number of FISTA iterations.
     n_jobs : int, default=1
@@ -675,6 +684,7 @@ class LowRankPlusSparse(_BaseDeconvolution):
         min_iter=10,
         tol=1e-6,
         n_jobs=1,
+        pcg=0.8,
     ):
         super().__init__(
             tr=tr,
@@ -687,6 +697,7 @@ class LowRankPlusSparse(_BaseDeconvolution):
         self.eigval_threshold = eigval_threshold
         self.debias = debias
         self.group = group
+        self.pcg = pcg
         self.factor = factor
         self.max_iter = max_iter
         self.min_iter = min_iter
@@ -767,6 +778,7 @@ class LowRankPlusSparse(_BaseDeconvolution):
                 min_iter=self.min_iter,
                 tol=self.tol,
                 group=self.group,
+                pcg=self.pcg,
                 factor=self.factor,
                 s_init=self.coef_,
                 lambda_init=self.lambda_,

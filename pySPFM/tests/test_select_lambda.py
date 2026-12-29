@@ -39,8 +39,7 @@ def test_select_lambda(sim_data, sim_hrf):
     assert np.allclose(lambda_, noise_estimate * 10)
 
     # Percentage of maximum lambda
-    max_lambda = np.mean(abs(np.dot(sim_hrf.T, sim_data)), axis=0)
-    print(max_lambda)
+    max_lambda = np.max(np.abs(np.dot(sim_hrf.T, sim_data)), axis=0)
     lambda_, _, _ = select_lambda(sim_hrf, sim_data, criterion="pcg", pcg=0.1)
     assert np.allclose(lambda_, max_lambda * 0.1)
 
@@ -66,6 +65,16 @@ def test_noise_estimate_recovers_known_sigma(nt):
     assert np.isclose(np.median(noise_estimate), sigma, rtol=0.05)
 
 
+def test_pcg_of_one_gives_no_estimates():
+    """The maximum lambda is the smallest one for which every estimate is zero."""
+    from pySPFM import SparseDeconvolution
+
+    y = np.random.default_rng(0).normal(size=(60, 5))
+    for pcg, expected in ((1.001, False), (0.95, True)):
+        model = SparseDeconvolution(tr=2.0, criterion="pcg", pcg=pcg, debias=False).fit(y)
+        assert np.all(np.any(model.coef_ != 0, axis=0) == expected)
+
+
 def test_pcg_uses_all_echoes():
     """The maximum lambda of multi-echo data must be computed from all the echoes."""
     nt, n_echoes, n_voxels = 50, 3, 4
@@ -76,7 +85,7 @@ def test_pcg_uses_all_echoes():
     lambda_, update_lambda, noise_estimate = select_lambda(hrf, y, criterion="pcg", pcg=0.5)
 
     assert update_lambda is False
-    assert np.allclose(lambda_, 0.5 * np.mean(np.abs(hrf.T @ y), axis=0))
+    assert np.allclose(lambda_, 0.5 * np.max(np.abs(hrf.T @ y), axis=0))
     # The noise is still estimated from the last echo only
     _, _, last_echo_noise = select_lambda(np.eye(nt), y[-nt:], criterion="mad")
     assert np.allclose(noise_estimate, last_echo_noise)
