@@ -5,7 +5,7 @@
 pySPFM is a Python implementation of AFNI's 3dPFM and 3dMEPFM algorithms for Paradigm Free Mapping in fMRI data analysis. It provides sparse deconvolution methods for estimating neuronal activity from BOLD signals, supporting both single-echo and multi-echo fMRI data with optional spatial regularization.
 
 **Type:** Python scientific computing library  
-**Python versions:** 3.10, 3.11, 3.12 (CI tests all three; use 3.10 for local development)  
+**Python versions:** 3.10 to 3.14 (CI tests 3.10, 3.11, 3.12 and 3.14; use 3.10 for local development)  
 **Key dependencies:** numpy, scipy, nibabel, nilearn, pylops, pyproximal, dask, jax
 
 ## Build & Development Commands
@@ -104,7 +104,7 @@ pySPFM/
 | `pyproject.toml` | Dependencies, build config, tool settings (black, isort, flake8, coverage) |
 | `tox.ini` | Multi-Python test environments |
 | `.pre-commit-config.yaml` | Pre-commit hooks: trailing whitespace, EOF, YAML, black, isort |
-| `.circleci/config.yml` | CI: tests on Python 3.10/3.11/3.12, linting, docs build |
+| `.circleci/config.yml` | CI: tests on Python 3.10/3.11/3.12/3.14, linting, docs build |
 | `.codecov.yml` | Code coverage settings |
 | `uv.lock` | Locked dependency versions |
 
@@ -119,7 +119,7 @@ pySPFM/
 ## CI/CD Pipeline (CircleCI)
 
 The CI runs:
-1. **py_env**: Creates conda environments for Python 3.10, 3.11, 3.12
+1. **py_env**: Creates conda environments for Python 3.10, 3.11, 3.12, 3.14
 2. **style_check**: Runs `make lint` (black --check, flake8)
 3. **py_unittest**: Runs `make unittest` (pytest --skipintegration)
 4. **py_integration**: Runs `make integrationtest` (full test suite)
@@ -127,7 +127,7 @@ The CI runs:
 
 ## Important Notes
 
-1. **Use Python 3.10 for local development** - some dependencies (like jaxlib) may have delayed wheel availability for newer Python versions. CI tests all three versions (3.10, 3.11, 3.12).
+1. **Use Python 3.10 for local development** - some dependencies (like jaxlib) may have delayed wheel availability for newer Python versions. CI tests 3.10, 3.11, 3.12 and 3.14.
 2. **Integration tests require network access** to download test data from OSF
 3. **Run linting before commits**: `uv run black pySPFM && uv run isort pySPFM`
 4. **Version is managed by hatch-vcs** - don't manually edit `_version.py`

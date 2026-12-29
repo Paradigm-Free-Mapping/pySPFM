@@ -16,10 +16,12 @@ classifiers = [
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
 ]
 license = {file = "LICENSE"}
-# Upper bound: the pinned jaxlib has no Python 3.14 wheels; raise it with the pin below
-requires-python = ">=3.10,<3.14"
+# Upper bound: the jaxlib versions pinned below have no Python 3.15 wheels
+requires-python = ">=3.10,<3.15"
 keywords = [
     "fmri",
     "deconvolution",
@@ -36,9 +38,13 @@ dependencies = [
     # lockfile (import failed) and to different versions per Python (jaxlib 0.6.2
     # on 3.10 vs 0.10.2 on 3.11/3.12). Newer jaxlib also shifts FISTA float32
     # output past the atol=1e-6 reference tests. 0.6.2 matches the references and
-    # supports 3.10-3.12; bump together with regenerated references (see #154).
-    "jax==0.6.2",
-    "jaxlib==0.6.2",
+    # supports 3.10-3.13; bump together with regenerated references (see #154).
+    # Python 3.14 needs jaxlib >= 0.7.1. Recent versions (0.9.2, 0.12.2) no longer have
+    # jax.experimental.enable_x64, which batched_lars.py uses.
+    "jax==0.6.2; python_version < '3.14'",
+    "jaxlib==0.6.2; python_version < '3.14'",
+    "jax==0.7.2; python_version >= '3.14'",
+    "jaxlib==0.7.2; python_version >= '3.14'",
     "nibabel",
     "nilearn>=0.10.0",
     "numpy>=1.22",
@@ -56,8 +62,11 @@ Repository = "https://github.com/Paradigm-Free-Mapping/pySPFM"
 Changelog = "https://github.com/Paradigm-Free-Mapping/pySPFM/releases"
 
 [project.optional-dependencies]
-# GPU support on Linux with an NVIDIA GPU; keep the version equal to the jax pin above
-cuda12 = ["jax[cuda12]==0.6.2; sys_platform == 'linux'"]
+# GPU support on Linux with an NVIDIA GPU; keep the versions equal to the jax pins above
+cuda12 = [
+    "jax[cuda12]==0.6.2; sys_platform == 'linux' and python_version < '3.14'",
+    "jax[cuda12]==0.7.2; sys_platform == 'linux' and python_version >= '3.14'",
+]
 dev = ["pre-commit"]
 doc = [
     "ipykernel",
