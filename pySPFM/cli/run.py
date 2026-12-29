@@ -288,24 +288,21 @@ def _get_parser():
     return parser
 
 
-def _compute_mad(y, hrf_matrix, coef):
+def _compute_mad(y, fitted):
     """Compute Median Absolute Deviation of residuals.
 
     Parameters
     ----------
     y : ndarray of shape (n_timepoints, n_voxels)
         Input fMRI data.
-    hrf_matrix : ndarray of shape (n_timepoints, n_scans)
-        HRF convolution matrix.
-    coef : ndarray of shape (n_scans, n_voxels)
-        Estimated coefficients.
+    fitted : ndarray of shape (n_timepoints, n_voxels)
+        Fitted signal.
 
     Returns
     -------
     mad : ndarray of shape (n_voxels,)
         MAD for each voxel.
     """
-    fitted = np.dot(hrf_matrix, coef)
     residuals = y - fitted
     mad = 1.4826 * np.median(np.abs(residuals - np.median(residuals, axis=0)), axis=0)
     return mad
@@ -446,7 +443,7 @@ def _run_sparse(args, command_str, out_dir):
     LGR.info(f"Saved lambda values to {lambda_fn}")
 
     # Compute and save denoised BOLD
-    denoised = np.dot(model.hrf_matrix_, model.coef_)
+    denoised = model.get_fitted_signal()
 
     if n_echoes > 1 and use_bids:
         # Multi-echo BIDS: save per-echo denoised and MAD
@@ -472,9 +469,7 @@ def _run_sparse(args, command_str, out_dir):
             # MAD for this echo
             mad_echo_fn = f"{prefix}_desc-echo-{echo_num}_MAD.nii.gz"
             mad_echo_path = os.path.join(out_dir, mad_echo_fn)
-            mad_echo = _compute_mad(
-                data[start_idx:end_idx, :], model.hrf_matrix_[start_idx:end_idx, :], model.coef_
-            )
+            mad_echo = _compute_mad(data[start_idx:end_idx, :], denoised[start_idx:end_idx, :])
             write_data(
                 mad_echo.reshape(1, -1),
                 mad_echo_path,
@@ -499,7 +494,7 @@ def _run_sparse(args, command_str, out_dir):
         LGR.info(f"Saved denoised BOLD to {denoised_fn}")
 
         # Compute and save MAD
-        mad = _compute_mad(data, model.hrf_matrix_, model.coef_)
+        mad = _compute_mad(data, denoised)
         mad_path = os.path.join(out_dir, mad_fn)
         write_data(
             mad.reshape(1, -1), mad_path, masker, data_files[0], command_str, use_bids=use_bids

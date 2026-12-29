@@ -86,13 +86,15 @@ class _BaseDeconvolution(DeconvolutionMixin, TransformerMixin, BaseEstimator):
         self.block_model = block_model
         self.n_jobs = n_jobs
 
-    def _generate_hrf_matrix(self, n_scans):
+    def _generate_hrf_matrix(self, n_scans, block=None):
         """Generate the HRF convolution matrix.
 
         Parameters
         ----------
         n_scans : int
             Number of timepoints.
+        block : bool, optional
+            Whether to add the integrator of the block model. By default, ``block_model``.
 
         Returns
         -------
@@ -105,9 +107,20 @@ class _BaseDeconvolution(DeconvolutionMixin, TransformerMixin, BaseEstimator):
             if all(t >= 1 for t in te if t > 0):
                 te = [t / 1000 for t in te]
 
-        hrf_obj = HRFMatrix(te=te, block=self.block_model, model=self.hrf_model)
+        hrf_obj = HRFMatrix(
+            te=te, block=self.block_model if block is None else block, model=self.hrf_model
+        )
         hrf_obj.generate_hrf(tr=self.tr, n_scans=n_scans)
         return hrf_obj.hrf_
+
+    def _debias_block(self, X, n_scans):
+        """Turn the innovation signal in ``coef_`` into the debiased activity-inducing signal.
+
+        The activity-inducing signal is already integrated, so the fitted signal must use the
+        HRF matrix without the integrator from here on.
+        """
+        self._coef_hrf_matrix = self._generate_hrf_matrix(n_scans, block=False)
+        self.coef_ = debiasing_block(hrf=self._coef_hrf_matrix, y=X, estimates_matrix=self.coef_)
 
     def _dask_compute(self, futures):
         """Run dask compute with the scheduler selected by ``n_jobs``.
@@ -404,6 +417,7 @@ class SparseDeconvolution(_BaseDeconvolution):
 
         # Generate HRF matrix
         self.hrf_matrix_ = self._generate_hrf_matrix(n_scans)
+        self._coef_hrf_matrix = self.hrf_matrix_
 
         # Initialize outputs
         self.coef_ = np.zeros((n_scans, n_voxels))
@@ -532,17 +546,8 @@ class SparseDeconvolution(_BaseDeconvolution):
 
     def _debias(self, X, n_scans, device):
         """Perform debiasing step."""
-        # For block model, need non-block HRF for debiasing
         if self.block_model:
-            te = self.te
-            if te is not None and len(te) > 0:
-                if all(t >= 1 for t in te if t > 0):
-                    te = [t / 1000 for t in te]
-            hrf_obj = HRFMatrix(te=te, block=False, model=self.hrf_model)
-            hrf_obj.generate_hrf(tr=self.tr, n_scans=n_scans)
-            hrf_debias = hrf_obj.hrf_
-
-            self.coef_ = debiasing_block(hrf=hrf_debias, y=X, estimates_matrix=self.coef_)
+            self._debias_block(X, n_scans)
         elif is_gpu(device) and not self.positive:
             self.coef_ = debiasing_spike_batched(self.hrf_matrix_, X, self.coef_, device)
         else:
@@ -728,6 +733,7 @@ class LowRankPlusSparse(_BaseDeconvolution):
 
         # Generate HRF matrix
         self.hrf_matrix_ = self._generate_hrf_matrix(n_scans)
+        self._coef_hrf_matrix = self.hrf_matrix_
 
         # Initialize components
         self.coef_ = np.zeros((n_scans, n_voxels))
@@ -783,17 +789,7 @@ class LowRankPlusSparse(_BaseDeconvolution):
         if self.debias:
             X_sparse = X - np.tile(self.low_rank_, (n_te, 1))
             if self.block_model:
-                te = self.te
-                if te is not None and len(te) > 0:
-                    if all(t >= 1 for t in te if t > 0):
-                        te = [t / 1000 for t in te]
-                hrf_obj = HRFMatrix(te=te, block=False, model=self.hrf_model)
-                hrf_obj.generate_hrf(tr=self.tr, n_scans=n_scans)
-                hrf_debias = hrf_obj.hrf_
-
-                self.coef_ = debiasing_block(
-                    hrf=hrf_debias, y=X_sparse, estimates_matrix=self.coef_
-                )
+                self._debias_block(X_sparse, n_scans)
             else:
                 self.coef_, _ = debiasing_spike(self.hrf_matrix_, X_sparse, self.coef_)
 
@@ -809,7 +805,7 @@ class LowRankPlusSparse(_BaseDeconvolution):
         """
         check_is_fitted(self, ["coef_", "low_rank_", "hrf_matrix_"])
         n_te = self.hrf_matrix_.shape[0] // self.hrf_matrix_.shape[1]
-        return np.tile(self.low_rank_, (n_te, 1)) + np.dot(self.hrf_matrix_, self.coef_)
+        return np.tile(self.low_rank_, (n_te, 1)) + super().get_fitted_signal()
 
 
 class StabilitySelection(_BaseDeconvolution):
@@ -922,6 +918,7 @@ class StabilitySelection(_BaseDeconvolution):
 
         # Generate HRF matrix
         self.hrf_matrix_ = self._generate_hrf_matrix(n_scans)
+        self._coef_hrf_matrix = self.hrf_matrix_
 
         n_lambdas = self.n_lambdas if self.n_lambdas is not None else n_scans
 

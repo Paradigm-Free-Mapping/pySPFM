@@ -166,7 +166,7 @@ class TestCLIHelpers:
         coef = np.random.randn(n_timepoints, n_voxels)
         y = np.dot(hrf_matrix, coef) + np.random.randn(n_timepoints, n_voxels) * 0.1
 
-        mad = _compute_mad(y, hrf_matrix, coef)
+        mad = _compute_mad(y, np.dot(hrf_matrix, coef))
 
         assert mad.shape == (n_voxels,)
         assert np.all(mad >= 0)
@@ -224,6 +224,60 @@ class TestCLIWorkflows:
             assert denoised.shape == (self.n_scans, 4)
             assert np.allclose(mad, expected, rtol=1e-3)
         assert (out_dir / "dataset_description.json").exists()
+
+    @pytest.mark.parametrize("debias", [False, True])
+    def test_sparse_block_denoised(self, echo_files, tmp_path, debias):
+        """The denoised BOLD of the block model must match the data, debiased or not."""
+        from pySPFM.cli.run import main
+
+        data_files, mask_file, data = echo_files
+        argv = ["pySPFM", "sparse", "-i", data_files[0], "-m", mask_file, "-o", "sub-01"]
+        argv += ["-d", str(tmp_path), "--tr", "2.0", "--block"]
+        main([*argv, "--debias"] if debias else argv)
+
+        residuals = data[: self.n_scans] - self._load(
+            tmp_path / "sub-01_pySPFM_denoised_bold.nii.gz"
+        )
+        assert np.sum(residuals**2) < 0.1 * np.sum(data[: self.n_scans] ** 2)
+
+        expected = 1.4826 * np.median(np.abs(residuals - np.median(residuals, axis=0)), axis=0)
+        mad = self._load(tmp_path / "sub-01_pySPFM_MAD.nii.gz")
+        assert np.allclose(mad, expected, rtol=1e-3)
+
+    def test_auc_to_estimates_block(self, echo_files, tmp_path):
+        """The block model of auc_to_estimates must recover the activity-inducing signal."""
+        from pySPFM._solvers.hrf_generator import HRFMatrix
+        from pySPFM.cli.auc_to_estimates import auc_to_estimates
+
+        _, mask_file, _ = echo_files
+        activity = np.zeros((self.n_scans, 4))
+        activity[10:13] = 1
+        hrf = HRFMatrix(te=[0], block=False).generate_hrf(tr=2.0, n_scans=self.n_scans).hrf_
+        data = (hrf @ activity).astype(np.float32)
+        data_file = str(tmp_path / "data.nii.gz")
+        nib.Nifti1Image(data.T.reshape(*self.shape, -1), np.eye(4)).to_filename(data_file)
+        auc = np.zeros((self.n_scans, 4), dtype=np.float32)
+        auc[[10, 13]] = 1  # Start and end of the simulated block
+        auc_file = str(tmp_path / "auc.nii.gz")
+        nib.Nifti1Image(auc.T.reshape(*self.shape, -1), np.eye(4)).to_filename(auc_file)
+
+        auc_to_estimates(
+            data_fn=[data_file],
+            auc_fn=auc_file,
+            mask_fn=[mask_file],
+            output_filename="sub-01",
+            tr=2.0,
+            thr=0,
+            out_dir=str(tmp_path),
+            te=[0],
+            block_model=True,
+            n_jobs=1,
+            quiet=True,
+        )
+
+        for output, expected in (("activityInducing", activity), ("denoised_bold", data)):
+            values = self._load(tmp_path / f"sub-01_pySPFM_{output}.nii.gz")
+            assert np.allclose(values, expected, atol=1e-3)
 
     def test_lowrank_default_criterion(self, echo_files, tmp_path):
         """The lowrank command must run without choosing a criterion."""

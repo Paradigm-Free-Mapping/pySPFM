@@ -417,7 +417,8 @@ def auc_to_estimates(
 
     # Generate design matrix with shifted versions of HRF
     LGR.info("Generating design matrix with shifted versions of HRF...")
-    hrf_obj = HRFMatrix(te=te, block=block_model, model=hrf_model)
+    # Block debiasing integrates the innovation signal itself, so the HRF has no integrator
+    hrf_obj = HRFMatrix(te=te, block=False, model=hrf_model)
     hrf = hrf_obj.generate_hrf(tr=tr, n_scans=n_scans).hrf_
 
     # Solve ordinary least squares problem to calculate estimates
