@@ -69,6 +69,8 @@ The same model can run on every voxel, which gives an activation map for each vo
 :alt: Brain maps of the estimated activity during the first block of pictures and the rest after it, next to the map of a GLM that uses the timings
 ```
 
+The activity of each voxel is shown relative to its mean over the run and divided by the standard deviation (SD) of its residuals, which are the BOLD signal minus the fitted signal. This stops noisy voxels from dominating the map. The values are not z-scores, so they can't be compared directly with the z values of the GLM. The maps on the left show values beyond ±2, and the GLM map shows values beyond ±4. Both cutoffs were chosen for display.
+
 ```{literalinclude} examples/activation_maps.py
 :language: python
 :end-before: "# Plot the first block"

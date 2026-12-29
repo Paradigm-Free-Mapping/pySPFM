@@ -34,10 +34,10 @@ signals -= signals.mean(axis=0)
 model = SparseDeconvolution(tr=tr, criterion="mad", block_model=True, debias=False)
 model.fit(signals)
 
-# Activity over time, relative to its mean and to the noise of each voxel
+# Activity over time, relative to its mean, in units of the SD of each voxel's residuals
 activity = np.cumsum(model.coef_, axis=0)
-noise = (signals - model.get_fitted_signal()).std(axis=0)
-activity = (activity - activity.mean(axis=0)) / np.where(noise > 0, noise, np.inf)
+residual_sd = (signals - model.get_fitted_signal()).std(axis=0)
+activity = (activity - activity.mean(axis=0)) / np.where(residual_sd > 0, residual_sd, np.inf)
 
 # For comparison, a general linear model (GLM) that uses the timings. Both parts below move
 # the labels 2 volumes earlier, the shift found in the previous example
@@ -61,7 +61,7 @@ for name, volumes in moments.items():
 # Plot the first block, the rest after it, and the GLM
 plt.style.use(Path(__file__).with_name("pyspfm.mplstyle"))
 pictures, rest = moments["Pictures"][0], moments["Rest"][0]
-unit = "Activity (SD of the noise)"
+unit = "Activity / residual SD"
 panels = [
     (
         f"Pictures, at {pictures * tr:.0f} s",
