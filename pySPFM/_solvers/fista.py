@@ -14,6 +14,20 @@ from pySPFM._solvers.select_lambda import select_lambda
 LGR = logging.getLogger("GENERAL")
 
 
+class _VoxelwiseL21PlusL1(L21_plus_L1):
+    """L2,1 + L1 mixed norm that accepts one regularization parameter per voxel.
+
+    pyproximal applies the proximal operator with a vector ``sigma`` correctly, but it
+    expects a scalar when it evaluates the norm, which it does at every iteration since
+    version 0.13.
+    """
+
+    def __call__(self, x):
+        l1 = np.sum(np.abs(x), axis=0)
+        l21 = np.sqrt(np.sum(np.abs(x) ** 2, axis=0))
+        return float(np.sum(self.sigma * (self.rho * l1 + (1 - self.rho) * l21)))
+
+
 def proximal_operator_lasso(y, thr):
     """Perform soft-thresholding.
 
@@ -277,7 +291,7 @@ def fista(
         if group == 0:
             prox = L1(sigma=lambda_)
         else:
-            prox = L21_plus_L1(sigma=lambda_, rho=(1 - group))
+            prox = _VoxelwiseL21PlusL1(sigma=lambda_, rho=(1 - group))
 
         LGR.info("Performing FISTA with pylops...")
 
@@ -286,7 +300,6 @@ def fista(
             prox,
             tau=c_ist,
             x0=np.zeros((n_scans, n_voxels)),
-            epsg=np.ones(n_voxels),
             niter=max_iter,
             acceleration="fista",
             show=False,
