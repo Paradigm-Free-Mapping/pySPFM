@@ -44,6 +44,27 @@ The outputs of the stability selection analysis are the same for single-echo and
 
 ```
 
+## Outputs with low-rank plus sparse deconvolution
+
+The outputs of `pySPFM lowrank` are the same for single-echo and multi-echo data:
+
+```{eval-rst}
++-------------------------------------------+---------------------------------------------------------------------------------------------------+
+| Filename                                  | Content                                                                                           |
++-------------------------------------------+---------------------------------------------------------------------------------------------------+
+| basename_pySPFM_sparse.nii.gz             | Estimated activity-inducing signal                                                                |
++-------------------------------------------+---------------------------------------------------------------------------------------------------+
+| basename_pySPFM_lowrank.nii.gz            | Estimated low-rank component. With multi-echo data, the same component is part of every echo      |
++-------------------------------------------+---------------------------------------------------------------------------------------------------+
+| basename_pySPFM_lambda.nii.gz             | Map of selected lambda values                                                                     |
++-------------------------------------------+---------------------------------------------------------------------------------------------------+
+| _references.txt                           | References to the methods used in the analysis                                                    |
++-------------------------------------------+---------------------------------------------------------------------------------------------------+
+| call.sh                                   | Command used to run the analysis                                                                  |
++-------------------------------------------+---------------------------------------------------------------------------------------------------+
+
+```
+
 ## Outputs of the auc_to_estimates function
 
 The outputs of the `auc_to_estimates` function are the same as for the single $\lambda$ analysis, with the addition of the following files:

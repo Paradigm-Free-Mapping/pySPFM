@@ -246,6 +246,9 @@ pySPFM stability -i my_fmri_data.nii.gz -m my_mask.nii.gz \
     --tr 2.0 --n-surrogates 50
 ```
 
+Multi-echo data works in the same way as with `pySPFM sparse`: give one file per echo with `-i`, and
+the echo times with `-te`.
+
 ### Low-Rank Plus Sparse (SPLORA)
 
 For decomposing fMRI data into low-rank (structured noise) and sparse (neural activity) components
@@ -253,6 +256,16 @@ For decomposing fMRI data into low-rank (structured noise) and sparse (neural ac
 
 ```bash
 pySPFM lowrank -i my_fmri_data.nii.gz -m my_mask.nii.gz \
+    -o my_subject_lowrank -d my_results_directory \
+    --tr 2.0 --criterion factor
+```
+
+With multi-echo data, give one file and one echo time per echo. The low-rank component is the same
+in every echo, so there is one low-rank output file:
+
+```bash
+pySPFM lowrank -i echo1.nii.gz echo2.nii.gz echo3.nii.gz \
+    -m my_mask.nii.gz -te 14.5 38.5 62.5 \
     -o my_subject_lowrank -d my_results_directory \
     --tr 2.0 --criterion factor
 ```
