@@ -61,6 +61,31 @@ The estimated activity rises and falls with the pictures. Keep in mind that:
 - **It doesn't work equally well in every run.** With that shift, the correlation is above 0.7 in most of the 12 runs, but only 0.56 in run 9 and 0.36 in run 8. Without it, the correlation is about 0.4 in most runs.
 - **The height has no absolute zero.** The mean of the signal was removed, so rest appears below zero.
 
+### Mapping the activity at single moments
+
+The same model can run on every voxel, which gives an activation map for each volume. This script deconvolves the whole brain in the first run, without the timings, and takes one map from the middle of each block of pictures and one from the rest after it. For comparison, it also runs a standard analysis (a general linear model) that uses the timings of the whole run.
+
+```{image} charts/activation_maps.png
+:alt: Activation maps of one brain slice at sixteen single moments, during pictures and rest, next to the map of a standard analysis that uses the timings
+```
+
+```{literalinclude} examples/activation_maps.py
+:language: python
+:end-before: "# Plot one slice"
+```
+
+````{dropdown} Plotting code
+```{literalinclude} examples/activation_maps.py
+:language: python
+:start-at: "# Plot one slice"
+```
+````
+
+Each map on the left comes from a single moment, while the map on the right needs all the blocks and their timings. The figure shows every block of the run, not only the clearest ones. Two things help to read it:
+
+- **Blue doesn't mean deactivation.** The activity is relative to the mean of the run, so visual areas look blue during rest.
+- **Single moments are noisy.** Some blocks are much weaker than others, and there are scattered voxels outside the visual cortex. The threshold is only for display and is not a statistical test.
+
 ## Understanding the Impact of Regularization Parameter Selection
 
 The following example shows the effects of the selection of the regularization parameter on the estimated coefficients. A simulated signal was generated using a variety of block and spike activation patterns, and adding gaussian noise. The regularization path was solved using the LARS algorithm for both the spike and block models.
