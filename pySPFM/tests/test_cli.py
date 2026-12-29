@@ -410,12 +410,12 @@ class TestSparseOutputsPerEcho:
         from pySPFM import SparseDeconvolution
         from pySPFM.cli.run import _compute_mad, main
 
-        data = np.random.default_rng(0).normal(size=(3, self.n_scans, 2)).astype(np.float32)
+        data = np.random.default_rng(0).normal(size=(3, self.n_scans, 4)).astype(np.float32)
         files = [str(tmp_path / f"echo{i + 1}.nii.gz") for i in range(3)]
         for echo, path in zip(data, files, strict=True):
-            nib.Nifti1Image(echo.T.reshape(2, 1, 1, -1), np.eye(4)).to_filename(path)
+            nib.Nifti1Image(echo.T.reshape(2, 2, 1, -1), np.eye(4)).to_filename(path)
         mask = str(tmp_path / "mask.nii.gz")
-        nib.Nifti1Image(np.ones((2, 1, 1), np.uint8), np.eye(4)).to_filename(mask)
+        nib.Nifti1Image(np.ones((2, 2, 1), np.uint8), np.eye(4)).to_filename(mask)
 
         out = tmp_path / "out"
         argv = ["pySPFM", "sparse", "-i", *files, "-m", mask, "-o", "x", "-d", str(out)]
@@ -431,7 +431,7 @@ class TestSparseOutputsPerEcho:
             else:
                 names = f"x_echo-{i + 1}_pySPFM_denoised_bold", f"x_echo-{i + 1}_pySPFM_MAD"
             denoised, mad = (
-                nib.load(out / f"{name}.nii.gz").get_fdata()[:, 0, 0].T for name in names
+                nib.load(out / f"{name}.nii.gz").get_fdata().reshape(4, -1).T for name in names
             )
             np.testing.assert_allclose(denoised, fitted[i], atol=1e-3)
             np.testing.assert_allclose(mad[0], _compute_mad(data[i], fitted[i]), atol=1e-3)
