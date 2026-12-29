@@ -123,14 +123,18 @@ def _add_common_args(parser):
     )
 
 
-def _add_sparse_args(parser):
+_LARS_CRITERIA = ["bic", "aic"]
+_FISTA_CRITERIA = ["mad", "mad_update", "ut", "lut", "factor", "pcg", "eigval"]
+
+
+def _add_sparse_args(parser, criteria, default_criterion):
     """Add arguments specific to sparse deconvolution."""
     parser.add_argument(
         "--criterion",
         dest="criterion",
-        default="bic",
-        choices=["bic", "aic", "mad", "mad_update", "ut", "lut", "factor", "pcg", "eigval"],
-        help="Criterion for lambda selection (default: bic).",
+        default=default_criterion,
+        choices=criteria,
+        help="Criterion for lambda selection (default: %(default)s).",
     )
     parser.add_argument(
         "--max-iter",
@@ -222,7 +226,7 @@ def _get_parser():
         help="Run sparse deconvolution (SPFM).",
     )
     _add_common_args(sparse_parser)
-    _add_sparse_args(sparse_parser)
+    _add_sparse_args(sparse_parser, _LARS_CRITERIA + _FISTA_CRITERIA, "bic")
     sparse_parser.add_argument(
         "--weights",
         dest="weights",
@@ -242,7 +246,8 @@ def _get_parser():
         help="Run low-rank plus sparse deconvolution (SPLORA).",
     )
     _add_common_args(lowrank_parser)
-    _add_sparse_args(lowrank_parser)
+    # The low-rank plus sparse model is solved with FISTA, so it has no LARS criteria
+    _add_sparse_args(lowrank_parser, _FISTA_CRITERIA, "mad_update")
     lowrank_parser.add_argument(
         "--eigval-threshold",
         dest="eigval_threshold",
@@ -466,7 +471,9 @@ def _run_sparse(args, command_str, out_dir):
             # MAD for this echo
             mad_echo_fn = f"{prefix}_desc-echo-{echo_num}_MAD.nii.gz"
             mad_echo_path = os.path.join(out_dir, mad_echo_fn)
-            mad_echo = _compute_mad(data[start_idx:end_idx, :], model.hrf_matrix_, model.coef_)
+            mad_echo = _compute_mad(
+                data[start_idx:end_idx, :], model.hrf_matrix_[start_idx:end_idx, :], model.coef_
+            )
             write_data(
                 mad_echo.reshape(1, -1),
                 mad_echo_path,

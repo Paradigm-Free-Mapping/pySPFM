@@ -43,7 +43,9 @@ def proximal_operator_lasso(y, thr):
     x : ndarray
         Soft-thresholded data.
     """
-    x = y * jnp.maximum(jnp.zeros(y.shape), 1 - (thr / jnp.abs(y)))
+    # Avoid 0 / 0, which is NaN, when both the data and the threshold are zero
+    y_abs = jnp.maximum(jnp.abs(y), jnp.finfo(y.dtype).tiny)
+    x = y * jnp.maximum(jnp.zeros(y.shape), 1 - (thr / y_abs))
 
     # Set values to zero if they are smaller than 1e-10
     x = jnp.where(jnp.abs(x) < 1e-10, jnp.zeros(x.shape), x)
@@ -400,8 +402,10 @@ def fista(
             # Update lambda
             if update_lambda:
                 nv = np.sqrt(np.sum((np.dot(hrf, s) - y) ** 2, axis=0) / n_scans)
-                if abs(nv - noise_estimate) > precision:
-                    lambda_ = np.nan_to_num(lambda_ * noise_estimate / nv)
+                # Each voxel has its own lambda, so update only those still off the noise level
+                update = np.abs(nv - noise_estimate) > precision
+                scale = noise_estimate / np.where(update, nv, 1)
+                lambda_ = np.where(update, np.nan_to_num(lambda_ * scale), lambda_)
 
         # Extract only HRF estimates (exclude regressor coefficients)
         if n_regressors > 0:

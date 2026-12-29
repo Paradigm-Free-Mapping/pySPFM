@@ -172,6 +172,88 @@ class TestCLIHelpers:
         assert np.all(mad >= 0)
 
 
+class TestCLIWorkflows:
+    """Run the workflows on small synthetic images."""
+
+    n_scans = 40
+    shape = (2, 2, 1)
+    te = [15.0, 30.0, 45.0]
+
+    @pytest.fixture
+    def echo_files(self, tmp_path):
+        """Write one image per echo, plus a mask, and return the data they contain."""
+        from pySPFM._solvers.hrf_generator import HRFMatrix
+
+        hrf = HRFMatrix(te=[te / 1000 for te in self.te])
+        hrf.generate_hrf(tr=2.0, n_scans=self.n_scans)
+        activity = np.zeros((self.n_scans, 4))
+        activity[10:13] = 1
+        signal = hrf.hrf_ @ activity
+        noise = np.random.default_rng(0).normal(scale=0.1 * signal.std(), size=signal.shape)
+        data = (signal + noise).astype(np.float32)
+
+        data_files = []
+        for echo, echo_data in enumerate(np.split(data, len(self.te))):
+            data_files.append(str(tmp_path / f"echo-{echo + 1}.nii.gz"))
+            img = nib.Nifti1Image(echo_data.T.reshape(*self.shape, -1), np.eye(4))
+            img.to_filename(data_files[-1])
+        mask_file = str(tmp_path / "mask.nii.gz")
+        nib.Nifti1Image(np.ones(self.shape, dtype=np.uint8), np.eye(4)).to_filename(mask_file)
+
+        return data_files, mask_file, data
+
+    def _load(self, path):
+        return nib.load(path).get_fdata().reshape(4, -1).T
+
+    def test_sparse_bids_multi_echo(self, echo_files, tmp_path):
+        """The BIDS outputs of multi-echo data must use the HRF of each echo."""
+        from pySPFM.cli.run import main
+
+        data_files, mask_file, data = echo_files
+        out_dir = tmp_path / "out"
+        argv = ["pySPFM", "sparse", "-i", *data_files, "-m", mask_file, "-o", "sub-01"]
+        argv += ["-d", str(out_dir), "--tr", "2.0", "-te", *map(str, self.te), "--bids"]
+        main(argv)
+
+        for echo, echo_data in enumerate(np.split(data, len(self.te)), start=1):
+            denoised = self._load(out_dir / f"sub-01_echo-{echo}_desc-denoised_bold.nii.gz")
+            mad = self._load(out_dir / f"sub-01_desc-echo-{echo}_MAD.nii.gz")
+            residuals = echo_data - denoised
+            expected = 1.4826 * np.median(np.abs(residuals - np.median(residuals, axis=0)), axis=0)
+
+            assert denoised.shape == (self.n_scans, 4)
+            assert np.allclose(mad, expected, rtol=1e-3)
+        assert (out_dir / "dataset_description.json").exists()
+
+    def test_lowrank_default_criterion(self, echo_files, tmp_path):
+        """The lowrank command must run without choosing a criterion."""
+        from pySPFM.cli.run import main
+
+        data_files, mask_file, _ = echo_files
+        out_dir = tmp_path / "out"
+        argv = ["pySPFM", "lowrank", "-i", data_files[0], "-m", mask_file, "-o", "sub-01"]
+        argv += ["-d", str(out_dir), "--tr", "2.0", "--max-iter", "3"]
+        main(argv)
+
+        for output in ("sparse", "lowrank"):
+            values = self._load(out_dir / f"sub-01_pySPFM_{output}.nii.gz")
+            assert values.shape == (self.n_scans, 4)
+            assert np.all(np.isfinite(values))
+
+    def test_lowrank_criteria(self, capsys):
+        """The lowrank command must match the estimator and reject the LARS criteria."""
+        from pySPFM import LowRankPlusSparse
+        from pySPFM.cli.run import _get_parser
+
+        argv = ["lowrank", "-i", "data.nii.gz", "-m", "mask.nii.gz", "-o", "out", "--tr", "2.0"]
+        args = _get_parser().parse_args(argv)
+        assert args.criterion == LowRankPlusSparse(tr=2.0).criterion
+
+        with pytest.raises(SystemExit):
+            _get_parser().parse_args([*argv, "--criterion", "bic"])
+        assert "invalid choice: 'bic'" in capsys.readouterr().err
+
+
 class TestMainNoCommand:
     """Test main function without command."""
 

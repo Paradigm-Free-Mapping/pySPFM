@@ -1,8 +1,9 @@
+import jax.numpy as jnp
 import numpy as np
 import pytest
 from pyproximal.proximal import L21_plus_L1
 
-from pySPFM._solvers.fista import _VoxelwiseL21PlusL1, fista
+from pySPFM._solvers.fista import _VoxelwiseL21PlusL1, fista, proximal_operator_lasso
 
 # Lambda used to generate the reference estimates stored on OSF. It is passed explicitly so
 # that these tests check the solver independently of the lambda selection criteria.
@@ -199,3 +200,53 @@ def test_voxelwise_mixed_norm():
     per_voxel = [_VoxelwiseL21PlusL1(sigma=s, rho=0.8)(x[:, [v]]) for v, s in enumerate(sigma)]
     assert np.isclose(_VoxelwiseL21PlusL1(sigma=sigma, rho=0.8)(x), sum(per_voxel))
     assert np.isclose(_VoxelwiseL21PlusL1(sigma=1.5, rho=0.8)(x), L21_plus_L1(1.5, 0.8)(x))
+
+
+@pytest.mark.parametrize("group", [0, 0.2])
+def test_fista_mad_update_multiple_voxels(group):
+    """The mad_update criterion must update the lambda of each voxel independently."""
+    n_scans, n_voxels = 60, 4
+    rng = np.random.default_rng(0)
+    hrf = np.tril(np.ones((n_scans, n_scans))) * 0.1
+    y = rng.normal(size=(n_scans, n_voxels)) * np.array([0.5, 1.0, 2.0, 4.0])
+    y[20:40] += 3
+
+    # Fix the number of iterations so that all voxels do the same number of updates
+    kwargs = {"criterion": "mad_update", "group": group, "max_iter": 50, "min_iter": 50}
+    estimates, lambda_ = fista(hrf, y, **kwargs)
+    _, initial_lambda = fista(hrf, y, **{**kwargs, "criterion": "mad"})
+
+    assert estimates.shape == (n_scans, n_voxels)
+    assert lambda_.shape == (n_voxels,)
+    assert np.all(np.isfinite(lambda_))
+    assert not np.any(np.isclose(lambda_, initial_lambda))
+
+    # Voxels are only independent of each other without spatial grouping
+    if group == 0:
+        for v in range(n_voxels):
+            estimates_v, lambda_v = fista(hrf, y[:, v], **kwargs)
+            assert np.allclose(lambda_[v], lambda_v, rtol=1e-3)
+            assert np.allclose(estimates[:, [v]], estimates_v, atol=1e-3)
+
+
+def test_fista_mad_update_empty_voxel():
+    """A voxel without signal must not affect the others or produce invalid values."""
+    n_scans = 60
+    hrf = np.tril(np.ones((n_scans, n_scans))) * 0.1
+    y = np.random.default_rng(0).normal(size=(n_scans, 2))
+    y[:, 1] = 0
+
+    estimates, lambda_ = fista(hrf, y, criterion="mad_update", group=0, max_iter=20)
+
+    assert np.all(np.isfinite(lambda_))
+    assert np.all(np.isfinite(estimates))
+    assert lambda_[0] > 0
+    assert not np.any(estimates[:, 1])
+
+
+def test_proximal_operator_lasso_zero_threshold():
+    """A threshold of zero must return the data unchanged, zeros included."""
+    y = jnp.array([[-2.0, 0.0, 0.5]])
+
+    assert np.allclose(proximal_operator_lasso(y, 0.0), y)
+    assert np.allclose(proximal_operator_lasso(y, 1.0), [[-1.0, 0.0, 0.0]])
