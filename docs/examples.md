@@ -2,13 +2,21 @@
 
 ## Recovering known events
 
-The simplest way to check a deconvolution is to simulate a signal in which you know when every event happened. This example places eight brief events in a 400-second run, convolves them with the SPM hemodynamic response function (HRF) and adds noise. `SparseDeconvolution` gets the BOLD signal and the HRF, but not the timing of the events.
+The simplest way to check a deconvolution is to simulate a signal in which you know when every event happened. This example places eight brief events in a 400-second run, convolves them with the SPM hemodynamic response function (HRF) and adds noise. `SparseDeconvolution` gets the BOLD signal, but not the timing of the events.
 
-The simulated signal is built on a fine time grid instead of with the matrix that the model uses, so that the test does not assume its own answer. The HRF is passed as a file with one value per volume.
+The simulated signal is built on a fine time grid instead of with the matrix that the model uses, so that the test does not assume its own answer.
 
 ```{literalinclude} examples/recover_events.py
 :language: python
+:end-before: "# Plot"
 ```
+
+````{dropdown} Plotting code
+```{literalinclude} examples/recover_events.py
+:language: python
+:start-at: "# Plot"
+```
+````
 
 ```{image} charts/recover_events.png
 :alt: Simulated BOLD signal with the fitted signal, and the true events with the estimated activity
@@ -16,7 +24,7 @@ The simulated signal is built on a fine time grid instead of with the matrix tha
 
 All eight events are found at the right volume. Three things are worth noticing:
 
-- **There are small false positives.** The estimate near 270 s follows a noise peak that looks like a hemodynamic response. A higher noise level gives more of them.
+- **There are small false positives.** The estimates near 275 s follow a noise peak that looks like a hemodynamic response. A higher noise level gives more of them.
 - **Amplitudes are approximate.** An event is sometimes split over two neighboring volumes, which lowers its peak.
 - **Negative estimates are possible.** Use `positive=True` with one of the FISTA criteria if you only expect positive events.
 
@@ -63,21 +71,22 @@ onsets[660:664] = 1
 onsets[701:714] = 1
 onsets[730:744] = 1
 
+rng = np.random.default_rng(42)
 data_clean = np.dot(hrf, onsets)
-data = data_clean + np.random.normal(0, noise_level, data_clean.shape)
-data = (data - np.mean(data))/np.mean(data)
+data = data_clean + rng.normal(0, noise_level, data_clean.shape)
+data = data - np.mean(data)
 data = data/np.sqrt(np.sum(data**2, axis=0))
 ```
 
 Here is a look at the simulated signal:
 
-<div class="image-container">
-    <img src="https://raw.githubusercontent.com/Paradigm-Free-Mapping/pySPFM/main/docs/charts/simulated_signal.png" alt="Simulated signal">
-</div>
+```{image} charts/simulation.png
+:alt: Simulated signal
+```
 
 ### Spike model
 
-Assuming that the data has already been read and normalized to percent signal change, the following code snippet shows how to solve the regularization path using the spike model:
+The following code snippet shows how to solve the regularization path using the spike model:
 
 ```python
 from pySPFM._solvers.hrf_generator import HRFMatrix
@@ -97,17 +106,11 @@ The estimates of activity-inducing signal for each value of $\lambda$ in the reg
     <div id="plotly-figure-spike" style="width:100%;height:600px;"></div>
 </div>
 
-<script type="text/javascript">
+<script src="_static/regularization_spike.js"></script>
+<script>
 window.addEventListener('load', function() {
-    var xhr = new XMLHttpRequest();
-    xhr.open('GET', 'https://raw.githubusercontent.com/Paradigm-Free-Mapping/pySPFM/main/docs/charts/regularization_figure_spike.json', true);
-    xhr.onload = function() {
-        if (xhr.status === 200) {
-            var data = JSON.parse(xhr.responseText);
-            Plotly.newPlot('plotly-figure-spike', data.data, data.layout);
-        }
-    };
-    xhr.send();
+    var figure = window.pyspfmFigures.regularization_spike;
+    Plotly.newPlot('plotly-figure-spike', figure.data, figure.layout, {responsive: true, displaylogo: false});
 });
 </script>
 
@@ -135,17 +138,11 @@ Remember that with the block model, the sparsity constraint is applied to the de
     <div id="plotly-figure-block" style="width:100%;height:600px;"></div>
 </div>
 
-<script type="text/javascript">
+<script src="_static/regularization_block.js"></script>
+<script>
 window.addEventListener('load', function() {
-    var xhr = new XMLHttpRequest();
-    xhr.open('GET', 'https://raw.githubusercontent.com/Paradigm-Free-Mapping/pySPFM/main/docs/charts/regularization_figure_block.json', true);
-    xhr.onload = function() {
-        if (xhr.status === 200) {
-            var data = JSON.parse(xhr.responseText);
-            Plotly.newPlot('plotly-figure-block', data.data, data.layout);
-        }
-    };
-    xhr.send();
+    var figure = window.pyspfmFigures.regularization_block;
+    Plotly.newPlot('plotly-figure-block', figure.data, figure.layout, {responsive: true, displaylogo: false});
 });
 </script>
 
@@ -166,16 +163,16 @@ auc = model.selection_frequency_[:, 0]
 
 The AUC time series for the spike model is shown below:
 
-<div class="image-container">
-    <img src="https://raw.githubusercontent.com/Paradigm-Free-Mapping/pySPFM/main/docs/charts/stability_selection.png" alt="Stability Selection results">
-</div>
+```{image} charts/auc.png
+:alt: Stability Selection results
+```
 
 By definition, the AUC time series cannot have zero values. However, that will only happen if the entire space of the regularization path is explored; i.e., if all the regularization parameters are considered. This means that we still have to apply a threshold to the AUC time series to obtain the final estimates. One way to do this is to select a region of the brain where you do not expect to see any activity, like the deep white matter. Assuming you have run stability selection throughout the brain, you can calculate the histogram of AUC values in the deep white matter (you can just erode the white matter mask to make it deep enough). You can then use the 95th percentile (or 99th, depending on how strict or sparse you want your estimates to be) of this histogram as a threshold throughout the brain.
 
 Here is what the thresholded AUC time series would look like if we thresholded the AUC time series above with a 0.15 threshold:
 
-<div class="image-container">
-    <img src="https://raw.githubusercontent.com/Paradigm-Free-Mapping/pySPFM/main/docs/charts/stability_selection_thresholded.png" alt="Thresholded Stability Selection results">
-</div>
+```{image} charts/auc_thresholded.png
+:alt: Thresholded Stability Selection results
+```
 
-[^1]: To help visualize the results, the clean (noiseless) simulation of the BOLD data is shown in all figures.
+[^1]: The sliders show the noiseless BOLD signal above the estimates. The shaded areas are the simulated periods of activity. The slider starts at the value of $\lambda$ that minimizes the BIC. The figures on this page from here on are made with [regularization_path.py](https://github.com/Paradigm-Free-Mapping/pySPFM/blob/main/docs/examples/regularization_path.py).
