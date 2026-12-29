@@ -63,10 +63,10 @@ The estimated activity rises and falls with the pictures. Keep in mind that:
 
 ### Mapping the activity at single moments
 
-The same model can run on every voxel, which gives an activation map for each volume. This script deconvolves the whole brain in the first run, without the timings. The two maps on the left show the middle of the first block of pictures and of the rest after it. For comparison, the map on the right comes from a standard analysis (a general linear model) of the whole run, which needs the timings.
+The same model can run on every voxel, which gives an activation map for each volume. This script deconvolves the whole brain in the first run, without the timings. The two maps on the left show the middle of the first block of pictures and of the rest after it. For comparison, the map on the right comes from a general linear model (GLM) fitted to the whole run. The GLM is told when the pictures were on the screen, and maps the voxels whose signal was higher during pictures than during rest.
 
 ```{image} charts/activation_maps.png
-:alt: Brain maps of the estimated activity during the first block of pictures and the rest after it, next to the map of a standard analysis that uses the timings
+:alt: Brain maps of the estimated activity during the first block of pictures and the rest after it, next to the map of a GLM that uses the timings
 ```
 
 ```{literalinclude} examples/activation_maps.py
@@ -84,7 +84,7 @@ The same model can run on every voxel, which gives an activation map for each vo
 Two things help to read the maps:
 
 - **Blue doesn't mean deactivation.** The activity is relative to the mean of the run, so visual areas can look blue during rest.
-- **Single moments are noisy.** Some blocks give clearer maps than others. The script prints how similar the map of every block is to the standard analysis. The threshold is only for display and is not a statistical test.
+- **Single moments are noisy.** Some blocks give clearer maps than others. The script prints how similar the map of every block is to the GLM map. The threshold is only for display and is not a statistical test.
 
 ## Understanding the Impact of Regularization Parameter Selection
 

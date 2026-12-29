@@ -39,8 +39,8 @@ activity = np.cumsum(model.coef_, axis=0)
 noise = (signals - model.get_fitted_signal()).std(axis=0)
 activity = (activity - activity.mean(axis=0)) / np.where(noise > 0, noise, np.inf)
 
-# For comparison, a standard analysis that uses the timings. Both parts below move the labels
-# 2 volumes earlier, the shift found in the previous example
+# For comparison, a general linear model (GLM) that uses the timings. Both parts below move
+# the labels 2 volumes earlier, the shift found in the previous example
 starts = np.flatnonzero(np.diff(viewing, prepend=0) == 1) - shift
 stops = np.flatnonzero(np.diff(viewing, append=0) == -1) + 1 - shift
 events = pd.DataFrame(
@@ -56,9 +56,9 @@ moments = {"Pictures": (starts + stops) // 2, "Rest": (stops + rest_stops) // 2}
 glm_values = apply_mask(glm_map, masker.mask_img_)
 for name, volumes in moments.items():
     similarity = [np.corrcoef(activity[volume], glm_values)[0, 1] for volume in volumes]
-    print(f"{name}: correlation of each map with the standard analysis =", np.round(similarity, 2))
+    print(f"{name}: correlation of each map with the GLM map =", np.round(similarity, 2))
 
-# Plot the first block, the rest after it, and the standard analysis
+# Plot the first block, the rest after it, and the GLM
 plt.style.use(Path(__file__).with_name("pyspfm.mplstyle"))
 pictures, rest = moments["Pictures"][0], moments["Rest"][0]
 unit = "Activity (SD of the noise)"
@@ -71,7 +71,7 @@ panels = [
         unit,
     ),
     (f"Rest, at {rest * tr:.0f} s", masker.inverse_transform(activity[rest]), 2, 6, unit),
-    ("Standard analysis, whole run", glm_map, 4, 12, "Pictures vs. rest (z)"),
+    ("GLM with timings, whole run", glm_map, 4, 12, "Pictures vs. rest (z)"),
 ]
 x, y, z = find_xyz_cut_coords(haxby.mask_vt[0])
 anatomy = resample_img(haxby.anat[0], target_affine=np.eye(3), interpolation="linear")
