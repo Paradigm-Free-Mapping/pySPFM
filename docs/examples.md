@@ -345,4 +345,47 @@ Three things to keep in mind:
 
 The numbers change slightly between runs, because stability selection subsamples the data at random. With real data, erode the white matter mask so that it doesn't include voxels next to gray matter.
 
+(multi-echo-example)=
+## Multi-echo or single-echo data
+
+If you acquired several echoes, there are three ways to use them. This example simulates 100 voxels with the same eight brief events at three echo times, and compares:
+
+1. **One echo.** Only the second echo (38.5 ms) goes into the model, as if the data were single-echo.
+2. **The optimal combination.** The three echoes are averaged with weights that depend on T2*, and the average goes into the single-echo model.
+3. **The multi-echo model.** The three echoes go into the model one after the other in time, with their echo times in `te`. The model expects the BOLD signal to grow with the echo time.
+
+The data are in percent signal change. The events change the signal by 1% at the second echo, and the noise of that echo has a standard deviation of 0.5%.
+
+```{image} charts/multi_echo.png
+:alt: Estimated activity with the second echo, the optimal combination and the multi-echo model, for one voxel and for all the voxels
+```
+
+```{literalinclude} examples/multi_echo.py
+:language: python
+:end-before: "# Plot"
+```
+
+````{dropdown} Plotting code
+```{literalinclude} examples/multi_echo.py
+:language: python
+:start-at: "# Plot"
+```
+````
+
+The panels on the left show one voxel. The panels on the right show all of them: purple is activity in the direction of the events, and orange is activity in the opposite direction.
+
+| Data | Events found (of 8) | False volumes per voxel |
+|---|---|---|
+| Second echo | 2.9 | 0.4 |
+| Optimal combination | 7.0 | 1.9 |
+| Multi-echo model | 7.4 | 4.2 |
+
+- **Using all the echoes finds many more events.** Both ways of using the three echoes find more than twice as many events as the second echo alone.
+- **The multi-echo model finds slightly more events than the optimal combination, but also more false ones.** Its advantage is the unit of the estimates.
+- **The multi-echo model estimates changes in R2\*.** They don't depend on the echo times, so you can compare them between acquisitions. The code converts `coef_` to 1/s, which is only valid if the data are in percent signal change.
+- **Activations are negative.** R2* goes down when the BOLD signal goes up, so the vertical axis of the bottom panel is flipped.
+- **Neither option replaces denoising.** An artifact that changes all the echoes by the same percentage, such as one caused by motion, can still appear as activity. Clean the data before the deconvolution, for example with [tedana](https://tedana.readthedocs.io).
+
+The simulation has only noise from the scanner, which is independent between echoes. In real data, part of the noise is physiological and shared by all the echoes, so expect a smaller gain.
+
 [^1]: The sliders show the noiseless BOLD signal above the estimates. The shaded areas are the simulated periods of activity. The slider starts at the value of $\lambda$ that minimizes the BIC. The figures of this section and the next one are made with [regularization_path.py](https://github.com/Paradigm-Free-Mapping/pySPFM/blob/main/docs/examples/regularization_path.py).

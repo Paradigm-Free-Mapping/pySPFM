@@ -518,6 +518,8 @@ model = SparseDeconvolution(
 model.fit(X)
 ```
 
+For a comparison with single-echo data, and the units of the estimates, see {ref}`multi-echo-example`.
+
 ### Using different HRF models
 
 ```python
