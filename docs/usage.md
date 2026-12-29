@@ -460,6 +460,8 @@ model_block = SparseDeconvolution(
 ```{note}
 With `block_model=True` and the default `debias=True`, `coef_` holds the debiased
 activity-inducing signal. Set `debias=False` to get the innovation signal in `coef_`.
+Use `get_fitted_signal()` for the fitted BOLD signal: after debiasing, multiplying `coef_` by
+`hrf_matrix_`, which includes the integrator, would integrate the signal twice.
 ```
 
 When `block_model=True`, the HRF matrix is modified to include an integrator

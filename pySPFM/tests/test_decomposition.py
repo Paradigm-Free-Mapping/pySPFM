@@ -662,3 +662,56 @@ class TestDaskCompute:
         model = SparseDeconvolution(tr=2.0, n_jobs=0)
         with pytest.raises(ValueError, match="n_jobs"):
             model._dask_compute([])
+
+
+class TestBlockModelFittedSignal:
+    """The fitted signal of the block model must match the data, debiased or not."""
+
+    n_scans = 100
+
+    def _simulate(self, te):
+        """Return the BOLD signal of one block of activity, plus noise, in three voxels."""
+        from pySPFM._solvers.hrf_generator import HRFMatrix
+
+        hrf = HRFMatrix(te=te, block=False).generate_hrf(tr=2.0, n_scans=self.n_scans).hrf_
+        activity = np.zeros((self.n_scans, 3))
+        activity[20:35] = 1
+        signal = hrf @ activity
+        rng = np.random.default_rng(0)
+        return signal + rng.normal(scale=0.02 * signal.std(), size=signal.shape)
+
+    @pytest.mark.parametrize("debias", [False, True])
+    @pytest.mark.parametrize("te", [[0], [0.015, 0.03, 0.045]])
+    def test_sparse(self, te, debias):
+        from pySPFM import SparseDeconvolution
+
+        X = self._simulate(te)
+        model = SparseDeconvolution(tr=2.0, te=te, block_model=True, debias=debias).fit(X)
+
+        assert model.score(X) > 0.9
+        assert np.allclose(model.get_residuals(X), X - model.get_fitted_signal())
+
+    def test_refit_without_debiasing(self):
+        """A second fit must not reuse the HRF matrix of the first one."""
+        from pySPFM import SparseDeconvolution
+
+        X = self._simulate([0])
+        model = SparseDeconvolution(tr=2.0, block_model=True, debias=True).fit(X)
+        model.set_params(debias=False).fit(X)
+
+        assert np.allclose(model.get_fitted_signal(), model.hrf_matrix_ @ model.coef_)
+
+    def test_low_rank(self):
+        """The sparse part of the fit must be the activity convolved with the plain HRF."""
+        from pySPFM import LowRankPlusSparse
+        from pySPFM._solvers.hrf_generator import HRFMatrix
+
+        te = [0.015, 0.03, 0.045]
+        X = self._simulate(te)
+        model = LowRankPlusSparse(tr=2.0, te=te, block_model=True, criterion="mad", max_iter=5)
+        model.fit(X)
+
+        hrf = HRFMatrix(te=te, block=False).generate_hrf(tr=2.0, n_scans=self.n_scans).hrf_
+        assert np.any(model.coef_)
+        expected = np.tile(model.low_rank_, (3, 1)) + hrf @ model.coef_
+        assert np.allclose(model.get_fitted_signal(), expected)

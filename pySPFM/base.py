@@ -421,7 +421,9 @@ class DeconvolutionMixin:
             The fitted signal (reconstruction).
         """
         check_is_fitted(self, ["coef_", "hrf_matrix_"])
-        return np.dot(self.hrf_matrix_, self.coef_)
+        # After block debiasing, coef_ no longer matches hrf_matrix_, which has an integrator
+        hrf_matrix = getattr(self, "_coef_hrf_matrix", self.hrf_matrix_)
+        return np.dot(hrf_matrix, self.coef_)
 
     def get_residuals(self, X):
         """Get the residuals after deconvolution.
