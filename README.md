@@ -119,7 +119,7 @@ This project uses [uv](https://github.com/astral-sh/uv) for dependency managemen
 # Current Python version
 pytest pySPFM/tests/
 
-# All supported versions (3.10, 3.11, 3.12)
+# All supported versions (3.10 to 3.14)
 tox
 
 # Specific version
