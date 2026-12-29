@@ -7,10 +7,10 @@ import numpy as np
 import pandas as pd
 from nilearn.datasets import fetch_haxby
 from nilearn.glm.first_level import FirstLevelModel
-from nilearn.image import coord_transform, index_img, mean_img, reorder_img
+from nilearn.image import index_img, resample_img, resample_to_img
 from nilearn.maskers import NiftiMasker
 from nilearn.masking import apply_mask
-from nilearn.plotting import find_xyz_cut_coords
+from nilearn.plotting import find_xyz_cut_coords, plot_stat_map
 
 from pySPFM import SparseDeconvolution
 
@@ -25,7 +25,7 @@ viewing = (labels["labels"][first_run] != "rest").to_numpy().astype(int)
 bold = index_img(haxby.func[0], first_run)
 
 masker = NiftiMasker(
-    mask_strategy="epi", smoothing_fwhm=5, standardize="psc", high_pass=1 / 128, t_r=tr
+    mask_strategy="epi", smoothing_fwhm=6, standardize="psc", high_pass=1 / 128, t_r=tr
 )
 signals = np.nan_to_num(masker.fit_transform(bold))
 signals -= signals.mean(axis=0)
@@ -46,51 +46,61 @@ stops = np.flatnonzero(np.diff(viewing, append=0) == -1) + 1 - shift
 events = pd.DataFrame(
     {"onset": starts * tr, "duration": (stops - starts) * tr, "trial_type": "pictures"}
 )
-glm = FirstLevelModel(t_r=tr, mask_img=masker.mask_img_, smoothing_fwhm=5, high_pass=1 / 128)
+glm = FirstLevelModel(t_r=tr, mask_img=masker.mask_img_, smoothing_fwhm=6, high_pass=1 / 128)
 glm_map = glm.fit(bold, events=events).compute_contrast("pictures")
 
 # One map in the middle of each block, and one in the middle of the rest after it
 rest_stops = np.append(starts[1:], viewing.size)
 moments = {"Pictures": (starts + stops) // 2, "Rest": (stops + rest_stops) // 2}
-maps = {name: masker.inverse_transform(activity[volumes]) for name, volumes in moments.items()}
 
 glm_values = apply_mask(glm_map, masker.mask_img_)
 for name, volumes in moments.items():
     similarity = [np.corrcoef(activity[volume], glm_values)[0, 1] for volume in volumes]
     print(f"{name}: correlation of each map with the standard analysis =", np.round(similarity, 2))
 
-# Plot one slice through the ventral temporal cortex
+# Plot the first block, the rest after it, and the standard analysis
 plt.style.use(Path(__file__).with_name("pyspfm.mplstyle"))
-mask = reorder_img(masker.mask_img_)
-z = find_xyz_cut_coords(haxby.mask_vt[0])[2]
-z = int(round(coord_transform(0, 0, z, np.linalg.inv(mask.affine))[2]))
-brain = mask.get_fdata()[:, :, z] > 0
-box = np.ix_(np.any(brain, axis=1), np.any(brain, axis=0))
-background = reorder_img(mean_img(bold)).get_fdata()[:, :, z]
-
-
-def draw(ax, values, threshold, vmax):
-    """Draw the values above the threshold over the mean image."""
-    ax.imshow(np.where(brain, background, np.nan)[box].T, cmap="gray", origin="lower")
-    values = np.where(brain & (np.abs(values) > threshold), values, np.nan)
-    ax.set_axis_off()
-    return ax.imshow(values[box].T, cmap="RdBu_r", vmin=-vmax, vmax=vmax, origin="lower")
-
-
-fig = plt.figure(figsize=(9, 3.6))
-left, right = fig.subfigures(1, 2, width_ratios=[3.6, 1])
-axes = left.subplots(2, 8, gridspec_kw={"wspace": 0.02, "hspace": 0.02})
-for row, (name, volumes) in zip(axes, moments.items(), strict=True):
-    slices = reorder_img(maps[name]).get_fdata()[:, :, z]
-    for ax, volume, values in zip(row, volumes, slices.transpose(2, 0, 1), strict=True):
-        image = draw(ax, values, threshold=1.5, vmax=4)
-        ax.set_title(f"{volume * tr:.0f} s", loc="center", fontsize=10, pad=3)
-    row[0].text(-0.1, 0.5, name, rotation=90, ha="right", va="center", transform=row[0].transAxes)
-left.suptitle("Single moments, without timings", x=0.02, ha="left", fontsize=12)
-bar = {"orientation": "horizontal", "aspect": 25, "pad": 0.03}
-left.colorbar(image, ax=axes, label="Estimated activity (SD of the noise)", shrink=0.4, **bar)
-ax = right.subplots()
-image = draw(ax, reorder_img(glm_map).get_fdata()[:, :, z], threshold=3.1, vmax=8)
-right.suptitle("Run, with timings", x=0.02, ha="left", fontsize=12)
-right.colorbar(image, ax=ax, label="Pictures vs. rest (z)", shrink=0.8, **bar)
+pictures, rest = moments["Pictures"][0], moments["Rest"][0]
+unit = "Activity (SD of the noise)"
+panels = [
+    (
+        f"Pictures, at {pictures * tr:.0f} s",
+        masker.inverse_transform(activity[pictures]),
+        2,
+        6,
+        unit,
+    ),
+    (f"Rest, at {rest * tr:.0f} s", masker.inverse_transform(activity[rest]), 2, 6, unit),
+    ("Standard analysis, whole run", glm_map, 4, 12, "Pictures vs. rest (z)"),
+]
+x, y, z = find_xyz_cut_coords(haxby.mask_vt[0])
+anatomy = resample_img(haxby.anat[0], target_affine=np.eye(3), interpolation="linear")
+fig = plt.figure(figsize=(9, 6), facecolor="black", layout="none")
+for column, (title, stat_map, threshold, vmax, label) in enumerate(panels):
+    left = column / 3
+    fig.text(left + 1 / 6, 0.95, title, color="white", fontsize=12, ha="center")
+    # A finer grid only makes the edges of the map look smoother
+    fine_map = resample_to_img(stat_map, anatomy, interpolation="linear")
+    for direction, cut, bottom in (("z", z, 0.52), ("y", y, 0.13)):
+        plot_stat_map(
+            fine_map,
+            bg_img=anatomy,
+            display_mode=direction,
+            cut_coords=[cut],
+            threshold=threshold,
+            vmax=vmax,
+            cmap="cold_hot",
+            colorbar=False,
+            annotate=False,
+            black_bg=True,
+            dim=-0.3,
+            axes=(left, bottom, 1 / 3, 0.41),
+            figure=fig,
+        )
+    colors = plt.cm.ScalarMappable(plt.Normalize(-vmax, vmax), "cold_hot")
+    bar_axes = fig.add_axes((left + 0.07, 0.1, 0.193, 0.015))
+    bar = fig.colorbar(colors, cax=bar_axes, orientation="horizontal", ticks=[-vmax, 0, vmax])
+    bar.set_label(label, color="white", fontsize=10, labelpad=0)
+    bar.outline.set_visible(False)
+    bar_axes.tick_params(colors="white", length=0)
 fig.savefig("activation_maps.png")
