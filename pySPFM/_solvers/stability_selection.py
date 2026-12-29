@@ -29,7 +29,8 @@ def get_subsampling_indices(n_scans, n_echos, mode="same"):
     Returns
     -------
     subsample_idx : np.ndarray
-        Subsampling indices.
+        Row indices into the data with the echoes concatenated along time, of shape
+        (n_echos * int(0.6 * n_scans),). Every echo is included in both modes.
     """
     if "mode" in os.environ:  # only for testing
         np.random.seed(200)
@@ -55,6 +56,8 @@ def get_subsampling_indices(n_scans, n_echos, mode="same"):
         subsample_idx = np.sort(
             np.random.choice(range(n_scans), int(0.6 * n_scans), 0)
         )  # 60% of timepoints are kept
+        # Select the rows of those time points in every echo
+        subsample_idx = np.concatenate([subsample_idx + i * n_scans for i in range(n_echos)])
 
     return subsample_idx
 
