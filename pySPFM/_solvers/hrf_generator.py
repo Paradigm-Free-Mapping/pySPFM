@@ -9,6 +9,33 @@ from nilearn.glm.first_level import glover_hrf, spm_hrf
 LGR = logging.getLogger("GENERAL")
 RefLGR = logging.getLogger("REFERENCES")
 
+# Samples per TR of the fine grid on which the HRF is generated
+_OVERSAMPLING = 50
+
+
+def _sample_hrf(hrf_function, tr, n_scans):
+    """Generate an HRF on a fine time grid and keep one sample per TR.
+
+    nilearn delays its HRFs by one sample of the grid it uses, so with one sample
+    per TR the HRF would be a whole TR late.
+
+    Parameters
+    ----------
+    hrf_function : callable
+        HRF function from nilearn.
+    tr : float
+        Repetition time in seconds.
+    n_scans : int
+        Number of scans.
+
+    Returns
+    -------
+    hrf : ndarray of shape (n_scans,)
+        HRF sampled at the TR.
+    """
+    hrf = hrf_function(t_r=tr, oversampling=_OVERSAMPLING, time_length=n_scans * tr)
+    return hrf[::_OVERSAMPLING]
+
 
 class HRFMatrix:
     """A class for generating an HRF matrix.
@@ -70,9 +97,9 @@ class HRFMatrix:
                     "Please make sure that your custom HRF is not longer than the number of scans."
                 )
         elif self.model == "spm":
-            hrf = spm_hrf(t_r=tr, oversampling=1, time_length=n_scans * tr)
+            hrf = _sample_hrf(spm_hrf, tr, n_scans)
         elif self.model == "glover":
-            hrf = glover_hrf(t_r=tr, oversampling=1, time_length=n_scans * tr)
+            hrf = _sample_hrf(glover_hrf, tr, n_scans)
         else:
             raise ValueError(
                 f"Model must be either 'spm', 'glover' or a custom '.1D' or '.txt' file, "

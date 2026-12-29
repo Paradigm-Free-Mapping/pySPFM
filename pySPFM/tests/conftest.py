@@ -73,21 +73,6 @@ def mask_five_echo(testpath):
 
 
 @pytest.fixture
-def spm_single_echo_block(testpath):
-    return fetch_file("4k85j", testpath, "spm_single_echo_block.npy")
-
-
-@pytest.fixture
-def spm_single_echo(testpath):
-    return fetch_file("zt3pm", testpath, "spm_single_echo.npy")
-
-
-@pytest.fixture
-def glover_multi_echo(testpath):
-    return fetch_file("xke79", testpath, "glover_multi_echo.npy")
-
-
-@pytest.fixture
 def nih_five_echo_1(testpath):
     return fetch_file("em9r8", testpath, "p06.SBJ01_S09_Task11_e1.sm.nii.gz")
 
