@@ -30,6 +30,37 @@ All eight events are found at the right volume. Three things are worth noticing:
 
 Change `scale` in the simulation to see how the estimates get worse as noise increases.
 
+## Finding when a person saw pictures
+
+This example uses real data and hides the timings from the model. In the Haxby dataset, which nilearn downloads for you (about 300 MB), a person looked at blocks of pictures of faces, houses and objects, with rest in between. Can `SparseDeconvolution` tell when the pictures were on the screen?
+
+Two choices matter here:
+
+- **The block model.** Each block lasts more than 20 seconds, so the activity is sustained rather than brief. With `block_model=True` and `debias=False`, the model estimates the changes in activity, and their running sum is the activity.
+- **Voxels chosen with other runs.** The signal is the mean of the 100 voxels that respond most to pictures in the other 11 runs. The timings of the run that is deconvolved are only used to check the result.
+
+```{literalinclude} examples/hidden_timings.py
+:language: python
+:end-before: "# Plot"
+```
+
+````{dropdown} Plotting code
+```{literalinclude} examples/hidden_timings.py
+:language: python
+:start-at: "# Plot"
+```
+````
+
+```{image} charts/hidden_timings.png
+:alt: Measured BOLD signal with the fit, and the estimated activity rising during each block of pictures
+```
+
+The estimated activity rises and falls with the pictures. Keep in mind that:
+
+- **It doesn't work equally well in every run.** The script prints the correlation between the estimate and the pictures for each of the 12 runs, and some are clearly lower than others.
+- **The start of a block can be off by a volume or two.** The model assumes the same HRF for everyone, and a person's own response can be faster or slower.
+- **The height has no absolute zero.** The mean of the signal was removed, so rest appears below zero.
+
 ## Understanding the Impact of Regularization Parameter Selection
 
 The following example shows the effects of the selection of the regularization parameter on the estimated coefficients. A simulated signal was generated using a variety of block and spike activation patterns, and adding gaussian noise. The regularization path was solved using the LARS algorithm for both the spike and block models.
