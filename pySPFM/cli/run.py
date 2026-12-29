@@ -585,17 +585,31 @@ def _run_lowrank(args, command_str, out_dir):
 
     if use_bids:
         coef_fn = f"{prefix}_desc-sparse.nii.gz"
+        innov_fn = f"{prefix}_desc-innovation.nii.gz"
         lowrank_fn = f"{prefix}_desc-lowrank.nii.gz"
         lambda_fn = f"{prefix}_desc-stat-lambda_statmap.nii.gz"
     else:
         coef_fn = f"{prefix}_pySPFM_sparse.nii.gz"
+        innov_fn = f"{prefix}_pySPFM_innovation.nii.gz"
         lowrank_fn = f"{prefix}_pySPFM_lowrank.nii.gz"
         lambda_fn = f"{prefix}_pySPFM_lambda.nii.gz"
 
+    # The block model estimates the innovation signal, and debiasing already integrates it
+    activity = model.coef_
+    if args.block_model and not args.debias:
+        activity = _innovation_to_activity(model.coef_, model.hrf_matrix_)
+
     # Save sparse component
     coef_path = os.path.join(out_dir, coef_fn)
-    write_data(model.coef_, coef_path, masker, args.data[0], command_str, use_bids=use_bids)
+    write_data(activity, coef_path, masker, args.data[0], command_str, use_bids=use_bids)
     LGR.info(f"Saved sparse component to {coef_fn}")
+
+    # Save innovation signal for block model
+    if args.block_model:
+        innov_path = os.path.join(out_dir, innov_fn)
+        innovation = np.diff(activity, axis=0, prepend=0)
+        write_data(innovation, innov_path, masker, args.data[0], command_str, use_bids=use_bids)
+        LGR.info(f"Saved innovation signal to {innov_fn}")
 
     # Save low-rank component
     lowrank_path = os.path.join(out_dir, lowrank_fn)
