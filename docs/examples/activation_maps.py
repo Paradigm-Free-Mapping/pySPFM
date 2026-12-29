@@ -58,7 +58,12 @@ for name, volumes in moments.items():
     similarity = [np.corrcoef(activity[volume], glm_values)[0, 1] for volume in volumes]
     print(f"{name}: correlation of each map with the GLM map =", np.round(similarity, 2))
 
-# Plot the first block, the rest after it, and the GLM
+# The average of the maps in the middle of every block of pictures
+average = activity[moments["Pictures"]].mean(axis=0)
+similarity = np.corrcoef(average, glm_values)[0, 1]
+print(f"Average of the pictures maps: correlation with the GLM map = {similarity:.2f}")
+
+# Plot the first block, the rest after it, the average of the blocks, and the GLM
 plt.style.use(Path(__file__).with_name("pyspfm.mplstyle"))
 pictures, rest = moments["Pictures"][0], moments["Rest"][0]
 unit = "Activity / residual SD"
@@ -71,14 +76,21 @@ panels = [
         unit,
     ),
     (f"Rest, at {rest * tr:.0f} s", masker.inverse_transform(activity[rest]), 2, 6, unit),
+    (
+        f"Pictures, average of {len(starts)} blocks",
+        masker.inverse_transform(average),
+        1,
+        3,
+        unit,
+    ),
     ("GLM with timings, whole run", glm_map, 4, 12, "Pictures vs. rest (z)"),
 ]
 x, y, z = find_xyz_cut_coords(haxby.mask_vt[0])
 anatomy = resample_img(haxby.anat[0], target_affine=np.eye(3), interpolation="linear")
-fig = plt.figure(figsize=(9, 6), facecolor="black", layout="none")
+fig = plt.figure(figsize=(12, 6), facecolor="black", layout="none")
 for column, (title, stat_map, threshold, vmax, label) in enumerate(panels):
-    left = column / 3
-    fig.text(left + 1 / 6, 0.95, title, color="white", fontsize=12, ha="center")
+    left = column / len(panels)
+    fig.text(left + 0.125, 0.95, title, color="white", fontsize=12, ha="center")
     # A finer grid only makes the edges of the map look smoother
     fine_map = resample_to_img(stat_map, anatomy, interpolation="linear")
     for direction, cut, bottom in (("z", z, 0.52), ("y", y, 0.13)):
@@ -94,11 +106,11 @@ for column, (title, stat_map, threshold, vmax, label) in enumerate(panels):
             annotate=False,
             black_bg=True,
             dim=-0.3,
-            axes=(left, bottom, 1 / 3, 0.41),
+            axes=(left, bottom, 0.25, 0.41),
             figure=fig,
         )
     colors = plt.cm.ScalarMappable(plt.Normalize(-vmax, vmax), "cold_hot")
-    bar_axes = fig.add_axes((left + 0.07, 0.1, 0.193, 0.015))
+    bar_axes = fig.add_axes((left + 0.0525, 0.1, 0.145, 0.015))
     bar = fig.colorbar(colors, cax=bar_axes, orientation="horizontal", ticks=[-vmax, 0, vmax])
     bar.set_label(label, color="white", fontsize=10, labelpad=0)
     bar.outline.set_visible(False)

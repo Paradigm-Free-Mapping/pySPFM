@@ -61,15 +61,15 @@ The estimated activity rises and falls with the pictures. Keep in mind that:
 - **It doesn't work equally well in every run.** With that shift, the correlation is above 0.7 in most of the 12 runs, but only 0.56 in run 9 and 0.36 in run 8. Without it, the correlation is about 0.4 in most runs.
 - **The height has no absolute zero.** The mean of the signal was removed, so rest appears below zero.
 
-### Mapping the activity at single moments
+### Mapping the activity of the whole brain
 
-The same model can run on every voxel, which gives an activation map for each volume. This script deconvolves the whole brain in the first run, without the timings. The two maps on the left show the middle of the first block of pictures and of the rest after it. For comparison, the map on the right comes from a general linear model (GLM) fitted to the whole run. The GLM is told when the pictures were on the screen, and maps the voxels whose signal was higher during pictures than during rest.
+The same model can run on every voxel, which gives an activation map for each volume. This script deconvolves the whole brain in the first run, without the timings. The first two maps show single moments: the middle of the first block of pictures and of the rest after it. The third map is the average of the maps in the middle of all eight blocks of pictures. Only this last step uses the timings, to choose which maps to average. For comparison, the map on the right comes from a general linear model (GLM) fitted to the whole run. The GLM is told when the pictures were on the screen, and maps the voxels whose signal was higher during pictures than during rest.
 
 ```{image} charts/activation_maps.png
-:alt: Brain maps of the estimated activity during the first block of pictures and the rest after it, next to the map of a GLM that uses the timings
+:alt: Brain maps of the estimated activity during the first block of pictures, during the rest after it and on average over eight blocks, next to the map of a GLM that uses the timings
 ```
 
-The activity of each voxel is shown relative to its mean over the run and divided by the standard deviation (SD) of its residuals, which are the BOLD signal minus the fitted signal. This stops noisy voxels from dominating the map. The values are not z-scores, so they can't be compared directly with the z values of the GLM. The maps on the left show values beyond ±2, and the GLM map shows values beyond ±4. Both cutoffs were chosen for display.
+The activity of each voxel is shown relative to its mean over the run and divided by the standard deviation (SD) of its residuals, which are the BOLD signal minus the fitted signal. This stops noisy voxels from dominating the map. The values are not z-scores, so they can't be compared directly with the z values of the GLM. The maps of single moments show values beyond ±2, the average shows values beyond ±1 because averaging lowers the peaks, and the GLM map shows values beyond ±4. All cutoffs were chosen for display.
 
 ```{literalinclude} examples/activation_maps.py
 :language: python
@@ -83,10 +83,11 @@ The activity of each voxel is shown relative to its mean over the run and divide
 ```
 ````
 
-Two things help to read the maps:
+Three things help to read the maps:
 
 - **Blue doesn't mean deactivation.** The activity is relative to the mean of the run, so visual areas can look blue during rest.
-- **Single moments are noisy.** Some blocks give clearer maps than others. The script prints how similar the map of every block is to the GLM map. The threshold is only for display and is not a statistical test.
+- **Single moments are noisy.** Some blocks give clearer maps than others. The script prints how similar the map of every block is to the GLM map.
+- **The average is closer to the GLM.** The GLM combines all eight blocks, so the average is a fairer comparison than a single moment.
 
 ## Understanding the Impact of Regularization Parameter Selection
 
