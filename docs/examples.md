@@ -84,7 +84,7 @@ The same model can run on every voxel, which gives an activation map for each vo
 Two things help to read the maps:
 
 - **Blue doesn't mean deactivation.** The activity is relative to the mean of the run, so visual areas can look blue during rest.
-- **Single moments are noisy.** The first block is one of the clearest, and others are weaker. The script prints how similar the map of every block is to the standard analysis. The threshold is only for display and is not a statistical test.
+- **Single moments are noisy.** Some blocks give clearer maps than others. The script prints how similar the map of every block is to the standard analysis. The threshold is only for display and is not a statistical test.
 
 ## Understanding the Impact of Regularization Parameter Selection
 
