@@ -6,6 +6,10 @@ The simplest way to check a deconvolution is to simulate a signal in which you k
 
 The simulated signal is built on a fine time grid instead of with the matrix that the model uses, so that the test does not assume its own answer.
 
+```{image} charts/recover_events.png
+:alt: Simulated BOLD signal with the fitted signal, and the true events with the estimated activity
+```
+
 ```{literalinclude} examples/recover_events.py
 :language: python
 :end-before: "# Plot"
@@ -17,10 +21,6 @@ The simulated signal is built on a fine time grid instead of with the matrix tha
 :start-at: "# Plot"
 ```
 ````
-
-```{image} charts/recover_events.png
-:alt: Simulated BOLD signal with the fitted signal, and the true events with the estimated activity
-```
 
 All eight events are found at the right volume. Three things are worth noticing:
 
@@ -39,6 +39,10 @@ Two choices matter here:
 - **The block model.** Each block lasts more than 20 seconds, so the activity is sustained rather than brief. With `block_model=True` and `debias=False`, the model estimates the changes in activity, and their running sum is the activity.
 - **Voxels chosen with other runs.** The signal is the mean of the 100 voxels that respond most to pictures in the other 11 runs. The timings of the run that is deconvolved are only used to check the result.
 
+```{image} charts/hidden_timings.png
+:alt: Measured BOLD signal with the fit, and the estimated activity rising during each block of pictures
+```
+
 ```{literalinclude} examples/hidden_timings.py
 :language: python
 :end-before: "# Plot"
@@ -50,10 +54,6 @@ Two choices matter here:
 :start-at: "# Plot"
 ```
 ````
-
-```{image} charts/hidden_timings.png
-:alt: Measured BOLD signal with the fit, and the estimated activity rising during each block of pictures
-```
 
 The estimated activity rises and falls with the pictures. Keep in mind that:
 
