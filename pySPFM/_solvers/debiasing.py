@@ -287,7 +287,8 @@ def do_debias_spike(hrf, y, estimates_matrix, group=False, group_dist=3, non_neg
         beta2save[index_events_opt_group, 0] = coef_ls_fitdebias
     else:
         beta2save[index_events_opt, 0] = coef_ls_fitdebias
-    fitts_out = np.squeeze(np.dot(hrf, beta2save))
+    # With groups, each coefficient scales the sum of the HRFs of its group
+    fitts_out = np.dot(hrf_events, coef_ls_fitdebias)
 
     beta_out = beta2save.reshape(len(beta2save))
     if group:

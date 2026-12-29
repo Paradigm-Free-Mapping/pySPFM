@@ -186,9 +186,16 @@ def write_data(data, filename, masker, orig_img, command, use_bids=False):
 
     # Transform data back to 4D, generate new image and save it
     out_img = masker.inverse_transform(data)
-    new_img = new_img_like(
-        orig_img, out_img.get_fdata(), affine=orig_img.affine, copy_header=copy_header
-    )
+    out_data = out_img.get_fdata()
+    new_img = new_img_like(orig_img, out_data, affine=orig_img.affine, copy_header=copy_header)
+    if copy_header:
+        # Integer types would rescale the data, and turn the zeros into small values
+        if not np.issubdtype(new_img.get_data_dtype(), np.floating):
+            new_img.set_data_dtype(np.float32)
+    elif out_data.ndim == 4 and len(orig_img.header.get_zooms()) == 4:
+        # Without the original header, the TR and the units are lost
+        new_img.header.set_zooms(orig_img.header.get_zooms())
+        new_img.header.set_xyzt_units(*orig_img.header.get_xyzt_units())
     new_img.to_filename(filename)
 
     # Update header with AFNI if BIDS is not required
@@ -219,13 +226,9 @@ def write_json(keywords, out_dir):
         if "bold" in keyword:
             out_dict[keyword]["units"] = "percent"
         elif "activityInducing" in keyword:
-            # Count how many keywords have "bold" in their name
-            bold_count = 0
-            for k in keywords:
-                if "bold" in k:
-                    bold_count += 1
-            if bold_count > 1:
-                out_dict[keyword]["units"] = "s-1"
+            # The HRF has a maximum of 1 (in the first echo), so the estimates have the units of
+            # the data
+            out_dict[keyword]["units"] = "percent"
 
     # Create output filename
     outname = "dataset_description.json"
