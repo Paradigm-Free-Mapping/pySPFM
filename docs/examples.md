@@ -206,4 +206,4 @@ Here is what the thresholded AUC time series would look like if we thresholded t
 :alt: Thresholded Stability Selection results
 ```
 
-[^1]: The sliders show the noiseless BOLD signal above the estimates. The shaded areas are the simulated periods of activity. The slider starts at the value of $\lambda$ that minimizes the BIC. The figures on this page from here on are made with [regularization_path.py](https://github.com/Paradigm-Free-Mapping/pySPFM/blob/main/docs/examples/regularization_path.py).
+[^1]: The sliders show the noiseless BOLD signal above the estimates. The shaded areas are the simulated periods of activity. The slider starts at the value of $\lambda$ that minimizes the BIC. The figures of this section and the next one are made with [regularization_path.py](https://github.com/Paradigm-Free-Mapping/pySPFM/blob/main/docs/examples/regularization_path.py).
