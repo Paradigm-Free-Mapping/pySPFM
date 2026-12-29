@@ -13,6 +13,7 @@ from pySPFM import SparseDeconvolution
 
 tr = 2.5
 n_voxels = 100
+shifts = np.arange(4)
 
 # One person, 12 runs. In each run, 8 blocks of pictures alternate with rest
 haxby = fetch_haxby()
@@ -42,6 +43,7 @@ def task_correlation(run):
 correlations = {run: task_correlation(run) for run in np.unique(runs)}
 
 results = {}
+scores = {}
 for run in correlations:
     # Choose the voxels with the other 11 runs, so this run's timings are never used
     others = np.mean([correlations[other] for other in correlations if other != run], axis=0)
@@ -53,8 +55,17 @@ for run in correlations:
     # The block model estimates changes in activity. Their running sum is the activity
     activity = np.cumsum(model.coef_[:, 0])
     results[run] = signal - signal.mean(), model.get_fitted_signal()[:, 0], activity
-    r = np.corrcoef(activity, viewing[runs == run])[0, 1]
-    print(f"Run {run:.0f}: correlation between estimated activity and pictures = {r:.2f}")
+    # Compare with the pictures, also when the estimate starts up to 3 volumes before them
+    shown = viewing[runs == run]
+    scores[run] = np.array([np.corrcoef(activity, np.roll(shown, -k))[0, 1] for k in shifts])
+
+for run in scores:
+    # Learn the shift from the other runs too
+    best = np.argmax(np.mean([scores[other] for other in scores if other != run], axis=0))
+    print(
+        f"Run {run:.0f}: correlation with the pictures = {scores[run][0]:.2f}, "
+        f"or {scores[run][best]:.2f} with a shift of {shifts[best]} volumes"
+    )
 
 # Plot the first run
 plt.style.use(Path(__file__).with_name("pyspfm.mplstyle"))
