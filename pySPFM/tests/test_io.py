@@ -258,5 +258,28 @@ def test_write_json_multi_bold(testpath):
     with open(json_path) as f:
         content = json.load(f)
 
-    # activityInducing should have s-1 units when multiple bold outputs
-    assert content["activityInducing"]["units"] == "s-1"
+    # The HRF is normalized in the first echo, so the estimates have the units of the data
+    assert content["activityInducing"]["units"] == "percent"
+
+
+@pytest.mark.parametrize("use_bids", [True, False])
+def test_write_data_keeps_tr_and_zeros(tmp_path, use_bids):
+    """The TR is kept, and integer inputs do not turn zeros into small values."""
+    shape = (2, 2, 1, 20)
+    img = nib.Nifti1Image(np.arange(80, dtype=np.int16).reshape(shape), np.eye(4))
+    img.header.set_zooms((1, 1, 1, 1.5))
+    img.header.set_xyzt_units("mm", "sec")
+    data_fn, mask_fn = str(tmp_path / "data.nii.gz"), str(tmp_path / "mask.nii.gz")
+    img.to_filename(data_fn)
+    nib.Nifti1Image(np.ones(shape[:3], dtype=np.uint8), np.eye(4)).to_filename(mask_fn)
+    _, masker = io.read_data(data_fn, mask_fn)
+
+    estimates = np.zeros((20, 4))
+    estimates[5], estimates[9] = 1.234, -0.1
+    out_fn = str(tmp_path / "out.nii.gz")
+    io.write_data(estimates, out_fn, masker, data_fn, "command", use_bids=use_bids)
+
+    out = nib.load(out_fn)
+    assert out.header.get_zooms()[3] == 1.5
+    assert out.header.get_xyzt_units() == ("mm", "sec")
+    assert np.count_nonzero(out.get_fdata()) == 8

@@ -314,7 +314,16 @@ def auc_to_estimates(
 
     LGR.info(f"Using output directory: {out_dir}")
 
+    # A single string with spaces is a list of paths
+    if len(te) > 1 and " " in data_fn[0]:
+        data_fn = data_fn[0].split(" ")
+
     n_te = len(te)
+    if len(data_fn) != n_te:
+        raise ValueError(
+            f"Got {len(data_fn)} input files but {n_te} echo time(s). "
+            "Multi-echo data needs one echo time per input file (-te)."
+        )
 
     if all(i >= 1 for i in te):
         te = [x / 1000 for x in te]
@@ -324,11 +333,6 @@ def auc_to_estimates(
         data_masked, masker = read_data(data_fn[0], mask_fn[0])
         n_scans = data_masked.shape[0]
     elif n_te > 1:
-        # If the first element of data_fn has spaces, it is a list of paths
-        # Convert it into a list
-        if " " in data_fn[0]:
-            data_fn = data_fn[0].split(" ")
-
         for te_idx in range(n_te):
             data_temp, masker = read_data(data_fn[te_idx], mask_fn[0])
             if te_idx == 0:
@@ -345,8 +349,8 @@ def auc_to_estimates(
     auc = read_data(auc_fn, mask_fn[0])[0]
     LGR.info("AUC data read.")
 
-    # Threshold the AUC if thr is not 0 and mask_fn has two elements
-    if thr != 0 and len(mask_fn) == 2:
+    # Threshold the AUC with the second mask, unless thr is the threshold value itself
+    if thr >= 1 and len(mask_fn) == 2:
         # Read the second mask
         auc_mask = nib.load(mask_fn[1])
 

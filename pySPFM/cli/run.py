@@ -381,6 +381,7 @@ def _run_sparse(args, command_str, out_dir):
 
     # Handle echo times
     te = args.te if args.te is not None else [0]
+    _check_echo_times(args.data, te)
 
     # Read input data (may be multi-echo)
     data_files = args.data
@@ -552,7 +553,13 @@ def _run_lowrank(args, command_str, out_dir):
     _check_echo_times(args.data, te)
 
     # Read data (may be multi-echo)
-    data, masker, _ = _read_echoes(args.data, args.mask)
+    data, masker, n_scans = _read_echoes(args.data, args.mask)
+
+    # Load regressors if provided
+    if args.regressors is not None:
+        LGR.info(f"Loading regressors from {args.regressors}")
+        regressors = np.genfromtxt(args.regressors)
+        data = remove_regressors(data, regressors, n_scans, len(args.data))
 
     # Create and fit the estimator
     model = LowRankPlusSparse(

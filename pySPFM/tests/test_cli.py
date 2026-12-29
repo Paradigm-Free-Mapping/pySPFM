@@ -400,6 +400,90 @@ class TestCLIWorkflows:
         assert "invalid choice: 'bic'" in capsys.readouterr().err
 
 
+class TestSilentErrors:
+    """Options and inputs that used to be ignored without an error."""
+
+    n_scans = 40
+
+    @pytest.fixture
+    def files(self, tmp_path):
+        """Write three echoes, a mask, a second mask and an AUC map of four voxels."""
+        rng = np.random.default_rng(0)
+        paths = {"echoes": [str(tmp_path / f"echo{i}.nii.gz") for i in range(3)]}
+        data = rng.normal(size=(4, 1, 1, self.n_scans)).astype(np.float32)
+        for path in paths["echoes"]:
+            nib.Nifti1Image(data, np.eye(4)).to_filename(path)
+        for name in ("mask", "roi"):
+            paths[name] = str(tmp_path / f"{name}.nii.gz")
+            nib.Nifti1Image(np.ones((4, 1, 1), np.uint8), np.eye(4)).to_filename(paths[name])
+        auc = rng.uniform(0.05, 0.2, size=data.shape).astype(np.float32)
+        auc[..., [10, 11, 12, 25]] = 0.6
+        paths["auc"] = str(tmp_path / "auc.nii.gz")
+        nib.Nifti1Image(auc, np.eye(4)).to_filename(paths["auc"])
+        return paths
+
+    def _estimates(self, files, out_dir, **kwargs):
+        from pySPFM.cli import auc_to_estimates as module
+
+        args = {"data_fn": files["echoes"][:1], "mask_fn": [files["mask"]], "thr": 0.3}
+        module.auc_to_estimates(
+            auc_fn=files["auc"],
+            output_filename="out",
+            tr=2.0,
+            out_dir=str(out_dir),
+            use_bids=True,
+            **{**args, **kwargs},
+        )
+        return [
+            nib.load(out_dir / f"out_desc-{name}.nii.gz").get_fdata()[:, 0, 0].T
+            for name in ("aucThresholded", "activityInducing", "denoised_bold")
+        ]
+
+    def test_threshold_value_ignores_second_mask(self, files, tmp_path):
+        one, *_ = self._estimates(files, tmp_path / "one")
+        two, *_ = self._estimates(files, tmp_path / "two", mask_fn=[files["mask"], files["roi"]])
+        assert np.count_nonzero(one) == 16
+        np.testing.assert_array_equal(one, two)
+
+    def test_group_denoised_matches_estimates(self, files, tmp_path):
+        from pySPFM._solvers.hrf_generator import HRFMatrix
+
+        _, activity, denoised = self._estimates(files, tmp_path / "out", group=True)
+        hrf = HRFMatrix(te=[0], block=False).generate_hrf(tr=2.0, n_scans=self.n_scans).hrf_
+        np.testing.assert_allclose(denoised, hrf @ activity, atol=1e-5)
+
+    def test_auc_to_estimates_needs_echo_times(self, files, tmp_path):
+        with pytest.raises(ValueError, match="one echo time per input file"):
+            self._estimates(files, tmp_path / "out", data_fn=files["echoes"])
+
+    def _run(self, command, inputs, files, out_dir, *extra):
+        from pySPFM.cli.run import main
+
+        argv = ["pySPFM", command, "-i", *inputs, "-m", files["mask"], "-o", "out"]
+        main([*argv, "-d", str(out_dir), "--tr", "2.0", "--criterion", "mad", *extra])
+
+    def test_sparse_needs_echo_times(self, files, tmp_path):
+        with pytest.raises(ValueError, match="one echo time per input file"):
+            self._run("sparse", files["echoes"], files, tmp_path / "out")
+
+    def test_lowrank_regressors(self, files, tmp_path):
+        from pySPFM import LowRankPlusSparse
+        from pySPFM.cli._preprocessing import remove_regressors
+
+        regressors = np.random.default_rng(1).normal(size=(self.n_scans, 2))
+        path = str(tmp_path / "regressors.txt")
+        np.savetxt(path, regressors)
+        inputs = files["echoes"][:1]
+        self._run("lowrank", inputs, files, tmp_path / "out", "--regressors", path, "--bids")
+
+        data = nib.load(inputs[0]).get_fdata()[:, 0, 0].T
+        model = LowRankPlusSparse(
+            tr=2.0, criterion="mad", debias=False, max_iter=400, min_iter=50
+        ).fit(remove_regressors(data, regressors, self.n_scans))
+        low_rank = nib.load(tmp_path / "out" / "out_desc-lowrank.nii.gz").get_fdata()[:, 0, 0].T
+        np.testing.assert_allclose(low_rank, model.low_rank_, atol=1e-3)
+
+
 class TestMainNoCommand:
     """Test main function without command."""
 
