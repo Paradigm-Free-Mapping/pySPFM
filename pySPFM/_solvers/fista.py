@@ -13,6 +13,11 @@ from pySPFM._solvers.select_lambda import select_lambda
 
 LGR = logging.getLogger("GENERAL")
 
+# FISTA iterations between two updates of lambda with 'mad_update'. The residuals only say
+# whether lambda is too high or too low once the estimates have adapted to it, so updating
+# lambda at every iteration makes it overshoot and drift towards zero or infinity.
+LAMBDA_UPDATE_INTERVAL = 10
+
 
 class _VoxelwiseL21PlusL1(L21_plus_L1):
     """L2,1 + L1 mixed norm that accepts one regularization parameter per voxel.
@@ -150,6 +155,32 @@ def _fista_update(t_fista, s, s_old):
     return t_fista, y_fista_s
 
 
+def _restart_momentum(y_fista_s, s, s_old, y_ista_s):
+    """Drop the momentum of the voxels whose last step went against it.
+
+    Momentum built up under a previous lambda makes the residuals oscillate, and lambda with
+    them. This is the gradient scheme of O'Donoghue and Candes (2015), applied to each voxel.
+
+    Parameters
+    ----------
+    y_fista_s : ndarray
+        Next point of FISTA, with momentum
+    s : ndarray
+        Current estimate of the activity-inducing (spike model) or innovation (block model) signal
+    s_old : ndarray
+        Previous estimate of the activity-inducing (spike model) or innovation (block model) signal
+    y_ista_s : ndarray
+        Point from which the current estimate was computed
+
+    Returns
+    -------
+    ndarray
+        Next point of FISTA, without momentum in the restarted voxels
+    """
+    restart = jnp.sum((y_ista_s - s) * (s - s_old), axis=0) > 0
+    return jnp.where(restart, s, y_fista_s)
+
+
 def _has_converged(s, s_old, tol=1e-6):
     """Check if FISTA has converged.
 
@@ -176,6 +207,32 @@ def _has_converged(s, s_old, tol=1e-6):
     return jnp.all(estimate_error <= tol).astype(jnp.bool_)
 
 
+def _update_lambda(lambda_, noise_estimate, residuals, lambda_max):
+    """Scale lambda so that the residuals approach the level of the noise.
+
+    Parameters
+    ----------
+    lambda_ : ndarray
+        Current lambda of each voxel.
+    noise_estimate : ndarray
+        Estimate of the standard deviation of the noise of each voxel.
+    residuals : ndarray of shape (n_scans, n_voxels)
+        Residuals of the echo used to estimate the noise.
+    lambda_max : float or ndarray
+        Lambda above which all estimates are zero. Larger values change nothing.
+
+    Returns
+    -------
+    ndarray
+        Updated lambda. Voxels that reached the level of the noise keep their lambda.
+    """
+    nv = np.sqrt(np.mean(np.asarray(residuals) ** 2, axis=0))
+    # Each voxel has its own lambda, so update only those still off the noise level
+    update = np.abs(nv - noise_estimate) > noise_estimate / 100000
+    scale = noise_estimate / np.where(update, nv, 1)
+    return np.where(update, np.minimum(lambda_ * scale, lambda_max), lambda_)
+
+
 def fista(
     hrf,
     y,
@@ -192,6 +249,8 @@ def fista(
     positive_only=False,
     regressors=None,
     weights=None,
+    s_init=None,
+    lambda_init=None,
 ):
     """FISTA solver for PFM.
 
@@ -238,6 +297,11 @@ def fista(
         is neutral. Only supported for the multivariate FISTA path (not pylops).
         By default
         None (no weighting).
+    s_init : ndarray of shape (n_scans, n_voxels), optional
+        Estimates to start from, by default None (zeros). Not used with pylops.
+    lambda_init : ndarray, optional
+        Lambda to start updating from with the 'mad_update' criterion, by default None (the
+        noise estimate). Ignored by the other criteria.
 
     Returns
     -------
@@ -276,6 +340,8 @@ def fista(
         lambda_, update_lambda, noise_estimate = select_lambda(
             hrf, y, criterion, factor, pcg, lambda_echo
         )
+        if update_lambda and lambda_init is not None:
+            lambda_ = lambda_init
     else:
         update_lambda = False
         noise_estimate = 0
@@ -336,11 +402,23 @@ def fista(
 
         # Initialize with correct dimensions (n_scans + n_regressors if regressors are used)
         y_fista_s = jnp.zeros((hrf.shape[1], n_voxels), dtype=jnp.float32)
+        if s_init is not None:
+            y_fista_s = y_fista_s.at[:n_scans].set(s_init)
         s = y_fista_s.copy()
 
         t_fista = 1
 
-        precision = noise_estimate / 100000
+        if update_lambda:
+            # Compare the residuals with the noise of the same echo
+            if hrf.shape[0] == n_scans or lambda_echo == -1:
+                echo = slice(hrf.shape[0] - n_scans, None)
+            else:
+                echo = slice((lambda_echo - 1) * n_scans, lambda_echo * n_scans)
+            corr = np.abs(np.asarray(v[:n_scans]))
+            if group > 0:
+                lambda_max = np.max(np.linalg.norm(corr, axis=1))
+            else:
+                lambda_max = np.max(corr, axis=0)
 
         # Compile jit functions
         if group > 0:
@@ -350,6 +428,7 @@ def fista(
 
         _fista_forward_jit = jax.jit(_fista_forward)
         _fista_update_jit = jax.jit(_fista_update)
+        _restart_momentum_jit = jax.jit(_restart_momentum)
         _has_converged_jit = jax.jit(_has_converged)
 
         # Perform FISTA. The intermediate forward/prox/update steps are left
@@ -390,22 +469,29 @@ def fista(
                 s = np.sign(hrf[1, 0]) * jnp.maximum(np.sign(hrf[1, 0]) * s, 0)
 
             t_fista, y_fista_s = _fista_update_jit(t_fista, s, s_old)
+            if update_lambda:
+                y_fista_s = _restart_momentum_jit(y_fista_s, s, s_old, y_ista_s)
 
             # Convergence: pass (current, previous) so _has_converged normalizes
             # by |s_old| as documented. This is also the single per-iteration sync
             # (the forward/prox/update steps above are left async).
-            if num_iter >= min_iter and bool(_has_converged_jit(s, s_old, tol)):
+            converged = num_iter >= min_iter and bool(_has_converged_jit(s, s_old, tol))
+
+            # Update lambda, except after the last iteration: it has to match the estimates
+            if (
+                update_lambda
+                and num_iter + 1 < max_iter
+                and (converged or (num_iter + 1) % LAMBDA_UPDATE_INTERVAL == 0)
+            ):
+                lambda_old = lambda_
+                residuals = y[echo] - np.dot(hrf[echo], s)
+                lambda_ = _update_lambda(lambda_, noise_estimate, residuals, lambda_max)
+                converged = converged and np.array_equal(lambda_, lambda_old)
+
+            if converged:
                 break
 
             LGR.debug(f"Iteration: {str(num_iter)} / {str(max_iter)}")
-
-            # Update lambda
-            if update_lambda:
-                nv = np.sqrt(np.sum((np.dot(hrf, s) - y) ** 2, axis=0) / n_scans)
-                # Each voxel has its own lambda, so update only those still off the noise level
-                update = np.abs(nv - noise_estimate) > precision
-                scale = noise_estimate / np.where(update, nv, 1)
-                lambda_ = np.where(update, np.nan_to_num(lambda_ * scale), lambda_)
 
         # Extract only HRF estimates (exclude regressor coefficients)
         if n_regressors > 0:

@@ -52,7 +52,8 @@ def select_lambda(hrf, y, criterion="ut", factor=1, pcg=0.7, lambda_echo=-1):
         see Karahanoglu et al. (2013).
     - 'mad_update' : updating median absolute deviation.
         Median absolute deviation of the estimated level of the noise that gets
-        updated on each iteration (see Karahanoglu et al. 2013):
+        updated every few iterations, until the residuals match that level
+        (see Karahanoglu et al. 2013):
         :math:`\\lambda_{n+1} = {\\frac{N \\sigma}{\\frac{1}{2} \\|
         \\mathbf{y} - \\mathbf{Hs} \\|_2^2 \\lambda_n}}`.
     - 'pcg' : percentage of the maximum lambda possible to use as lambda.
