@@ -19,7 +19,7 @@ def _sum_echoes(hrf, y):
     return np.tensordot(norms / norms[0], np.reshape(y, (-1, nt, *y.shape[1:])), axes=1)
 
 
-def select_lambda(hrf, y, criterion="ut", factor=1, pcg=0.7, lambda_echo=-1):
+def select_lambda(hrf, y, criterion="ut", factor=1, pcg=0.5, lambda_echo=-1):
     r"""Criteria to select regularization parameter lambda.
 
     Parameters
@@ -35,7 +35,7 @@ def select_lambda(hrf, y, criterion="ut", factor=1, pcg=0.7, lambda_echo=-1):
         Factor by which to multiply the value of lambda, by default 1
         Only used when 'factor' criterion is selected.
     pcg : str, optional
-        Percentage of maximum lambda possible to use, by default '0.7'
+        Percentage of maximum lambda possible to use, by default 0.5
         Only used when 'pcg' criterion is selected.
     lambda_echo : int, optional
         Echo to estimate the noise from, counted from 1. By default -1, which calculates lambda

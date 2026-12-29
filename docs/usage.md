@@ -156,8 +156,9 @@ solver and support both univariate and multivariate modes:
 
 - `'pcg'`: Percentage of maximum lambda:
   $\lambda = \text{pcg} \times \|\mathbf{H}^T \mathbf{y}\|_\infty$, controlled by the `pcg` parameter.
-  With `pcg=1`, every estimate is zero. The default of 0.8 is strict: in simulations, about 0.5
-  works better for the spike model, and 0.05 to 0.1 for the block model.
+  With `pcg=1`, every estimate is zero. The default is 0.5, which suits the spike model. The block
+  model needs a much lower value, such as 0.05 or less with several blocks, so the noise-based
+  criteria are a safer choice there.
 
 - `'eigval'`: Based on eigenvalue decomposition of the HRF matrix.
 

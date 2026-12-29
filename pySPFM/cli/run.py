@@ -174,8 +174,8 @@ def _add_sparse_args(parser, criteria, default_criterion):
         "--pcg",
         dest="pcg",
         type=float,
-        default=0.8,
-        help="Fraction of the maximum lambda, from 0 to 1 (default: 0.8).",
+        default=0.5,
+        help="Fraction of the maximum lambda, from 0 to 1 (default: 0.5).",
     )
     parser.add_argument(
         "--factor",

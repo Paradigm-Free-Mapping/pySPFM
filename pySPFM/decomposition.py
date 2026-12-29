@@ -238,7 +238,7 @@ class SparseDeconvolution(_BaseDeconvolution):
 
         When ``group > 0``, the solver operates on all voxels jointly
         (multivariate mode) and requires a FISTA-compatible criterion.
-    pcg : float, default=0.8
+    pcg : float, default=0.5
         Fraction of the maximum lambda, above which all estimates of a voxel are zero, to
         use as lambda (for criterion='pcg').
     factor : float, default=1.0
@@ -328,7 +328,7 @@ class SparseDeconvolution(_BaseDeconvolution):
         criterion="bic",
         debias=True,
         group=0.0,
-        pcg=0.8,
+        pcg=0.5,
         factor=1.0,
         lambda_echo=-1,
         max_iter=400,
@@ -621,7 +621,7 @@ class LowRankPlusSparse(_BaseDeconvolution):
         If True, perform debiasing step to recover true amplitude.
     group : float, default=0.0
         Weight for spatial grouping (L2,1-norm). Range [0, 1].
-    pcg : float, default=0.8
+    pcg : float, default=0.5
         Fraction of the maximum lambda, above which all estimates of a voxel are zero, to
         use as lambda (for criterion='pcg').
     factor : float, default=1.0
@@ -684,7 +684,7 @@ class LowRankPlusSparse(_BaseDeconvolution):
         min_iter=10,
         tol=1e-6,
         n_jobs=1,
-        pcg=0.8,
+        pcg=0.5,
     ):
         super().__init__(
             tr=tr,
