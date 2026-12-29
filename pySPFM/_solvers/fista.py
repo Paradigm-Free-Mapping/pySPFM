@@ -277,8 +277,8 @@ def fista(
     factor : int, optional
         Factor of the estimate of the level of noise to use as lambda, by default 10
     lambda_echo : int, optional
-        When using multi-echo data, the number of TE to use to estimate the level of the noise,
-        by default -1
+        When using multi-echo data, the number of the echo to estimate the noise from. By default
+        -1, which uses all the echoes, except with 'mad_update', which uses the last one.
     use_pylops : bool, optional
         Use pylops library to solve FISTA instead of using pySPFM's FISTA, by default False
     positive_only : bool, optional

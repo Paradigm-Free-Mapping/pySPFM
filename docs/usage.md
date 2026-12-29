@@ -159,6 +159,10 @@ solver and support both univariate and multivariate modes:
 
 - `'eigval'`: Based on eigenvalue decomposition of the HRF matrix.
 
+With multi-echo data, $\sigma$ is the noise of the sum of the echoes weighted by their echo times,
+which is what the model compares with $\lambda$. A criterion is then as strict as with single-echo
+data. `'mad_update'` is the exception: it compares the residuals of the last echo with its noise.
+
 (running-on-a-gpu)=
 
 ## Running on a GPU
