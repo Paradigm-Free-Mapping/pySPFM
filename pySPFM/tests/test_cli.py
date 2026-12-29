@@ -294,6 +294,76 @@ class TestCLIWorkflows:
             assert values.shape == (self.n_scans, 4)
             assert np.all(np.isfinite(values))
 
+    @pytest.mark.parametrize("bids", [False, True])
+    @pytest.mark.parametrize("debias", [False, True])
+    @pytest.mark.parametrize("n_echoes", [1, 3])
+    def test_sparse_block_outputs(self, echo_files, tmp_path, n_echoes, debias, bids):
+        """The activity-inducing file must hold blocks, and the innovation file their edges."""
+        from pySPFM._solvers.hrf_generator import HRFMatrix
+        from pySPFM.cli.run import main
+
+        te = [te / 1000 for te in self.te] if n_echoes == 3 else [0]
+        activity = np.zeros((self.n_scans, 4))
+        activity[10:20] = 1
+        hrf = HRFMatrix(te=te, block=False).generate_hrf(tr=2.0, n_scans=self.n_scans).hrf_
+        data = (hrf @ activity).astype(np.float32)
+
+        _, mask_file, _ = echo_files
+        data_files = []
+        for echo, echo_data in enumerate(np.split(data, n_echoes)):
+            data_files.append(str(tmp_path / f"block-{echo + 1}.nii.gz"))
+            img = nib.Nifti1Image(echo_data.T.reshape(*self.shape, -1), np.eye(4))
+            img.to_filename(data_files[-1])
+
+        argv = ["pySPFM", "sparse", "-i", *data_files, "-m", mask_file, "-o", "sub-01"]
+        argv += ["-d", str(tmp_path), "--tr", "2.0", "--block"]
+        argv += ["-te", *map(str, self.te)] if n_echoes == 3 else []
+        argv += ["--debias"] if debias else []
+        argv += ["--bids"] if bids else []
+        main(argv)
+
+        stem = "sub-01_desc-" if bids else "sub-01_pySPFM_"
+        estimate = self._load(tmp_path / f"{stem}activityInducing.nii.gz")
+        innovation = self._load(tmp_path / f"{stem}innovation.nii.gz")
+        assert np.allclose(estimate, activity, atol=0.1)
+        assert np.allclose(innovation, np.diff(estimate, axis=0, prepend=0), atol=1e-5)
+
+    @pytest.mark.parametrize("bids", [False, True])
+    @pytest.mark.parametrize("debias", [False, True])
+    def test_lowrank_block_outputs(self, echo_files, tmp_path, debias, bids):
+        """The sparse file must explain the data that the low-rank component leaves."""
+        from pySPFM import LowRankPlusSparse
+        from pySPFM._solvers.hrf_generator import HRFMatrix
+        from pySPFM.cli.run import main
+
+        data_files, mask_file, data = echo_files
+        te = [str(te) for te in self.te]
+        argv = ["pySPFM", "lowrank", "-i", *data_files, "-m", mask_file, "-o", "sub-01"]
+        argv += ["-d", str(tmp_path), "--tr", "2.0", "--max-iter", "3", "--block", "-te", *te]
+        argv += ["--debias"] if debias else []
+        argv += ["--bids"] if bids else []
+        main(argv)
+
+        stem = "sub-01_desc-" if bids else "sub-01_pySPFM_"
+        sparse = self._load(tmp_path / f"{stem}sparse.nii.gz")
+        innovation = self._load(tmp_path / f"{stem}innovation.nii.gz")
+        assert np.any(sparse)
+        assert np.allclose(
+            innovation, np.diff(sparse, axis=0, prepend=0), atol=1e-4 * np.abs(sparse).max()
+        )
+
+        model = LowRankPlusSparse(
+            tr=2.0, te=self.te, max_iter=3, min_iter=50, block_model=True, debias=debias
+        ).fit(data)
+        if debias:
+            expected = model.coef_
+            actual = sparse
+        else:
+            hrf = HRFMatrix(te=[te / 1000 for te in self.te], block=False)
+            actual = hrf.generate_hrf(tr=2.0, n_scans=self.n_scans).hrf_ @ sparse
+            expected = model.hrf_matrix_ @ model.coef_
+        assert np.allclose(actual, expected, atol=1e-3 * np.abs(expected).max())
+
     def test_lowrank_multi_echo(self, echo_files, tmp_path):
         """The lowrank command must read all echoes and write one low-rank file for them."""
         from pySPFM import LowRankPlusSparse
