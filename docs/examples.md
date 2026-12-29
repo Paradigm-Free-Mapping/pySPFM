@@ -57,8 +57,8 @@ Two choices matter here:
 
 The estimated activity rises and falls with the pictures. Keep in mind that:
 
-- **It doesn't work equally well in every run.** The correlation between the estimate and the pictures is about 0.4 in most of the 12 runs, but only 0.11 in the worst one.
-- **The estimate starts early.** It begins one or two volumes before the pictures in the dataset's labels, which lowers the correlation. Part of the reason is that the labels give one value per volume, and mark most blocks a little later than the event times of the same study on OpenNeuro. The model also assumes the same HRF for everyone, and a person's own response can be faster. The script prints the correlation with the shift that works best in the other runs too.
+- **The estimate starts early.** It begins about two volumes before the pictures in the dataset's labels. Part of the reason is that the labels give one value per volume, and mark most blocks a little later than the event times of the same study on OpenNeuro. The model also assumes the same HRF for everyone, and a person's own response can be faster. The script prints the correlation with the pictures as it is, and with the shift that works best in the other runs.
+- **It doesn't work equally well in every run.** With that shift, the correlation is above 0.7 in most of the 12 runs, but only 0.56 in run 9 and 0.36 in run 8. Without it, the correlation is about 0.4 in most runs.
 - **The height has no absolute zero.** The mean of the signal was removed, so rest appears below zero.
 
 ## Understanding the Impact of Regularization Parameter Selection
