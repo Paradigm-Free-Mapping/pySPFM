@@ -47,53 +47,50 @@ events = pd.DataFrame(
     {"onset": starts * tr, "duration": (stops - starts) * tr, "trial_type": "pictures"}
 )
 glm = FirstLevelModel(t_r=tr, mask_img=masker.mask_img_, smoothing_fwhm=6, high_pass=1 / 128)
-glm_map = glm.fit(bold, events=events).compute_contrast("pictures")
+glm_run = glm.fit(bold, events=events).compute_contrast("pictures")
 
-# One map in the middle of each block, and one in the middle of the rest after it
-rest_stops = np.append(starts[1:], viewing.size)
-moments = {"Pictures": (starts + stops) // 2, "Rest": (stops + rest_stops) // 2}
+# The same GLM with one regressor per block gives a map of each block
+block_names = [f"block_{number}" for number in range(1, len(starts) + 1)]
+glm.fit(bold, events=events.assign(trial_type=block_names))
+glm_blocks = [glm.compute_contrast(name) for name in block_names]
 
-glm_values = apply_mask(glm_map, masker.mask_img_)
-for name, volumes in moments.items():
-    similarity = [np.corrcoef(activity[volume], glm_values)[0, 1] for volume in volumes]
-    print(f"{name}: correlation of each map with the GLM map =", np.round(similarity, 2))
+# One map in the middle of each block of pictures, and their average
+middles = (starts + stops) // 2
+moments = activity[middles]
+average = moments.mean(axis=0)
 
-# The average of the maps in the middle of every block of pictures
-average = activity[moments["Pictures"]].mean(axis=0)
-similarity = np.corrcoef(average, glm_values)[0, 1]
-print(f"Average of the pictures maps: correlation with the GLM map = {similarity:.2f}")
 
-# Plot the first block, the rest after it, the average of the blocks, and the GLM
+def similarity(values, glm_map):
+    """Correlate a map with a GLM map over all the voxels of the brain."""
+    return np.corrcoef(values, apply_mask(glm_map, masker.mask_img_))[0, 1]
+
+
+same_block = [similarity(*pair) for pair in zip(moments, glm_blocks, strict=True)]
+whole_run = [similarity(moment, glm_run) for moment in moments]
+print("Single moments, correlation with the GLM of the same block:", np.round(same_block, 2))
+print("Single moments, correlation with the GLM of the whole run: ", np.round(whole_run, 2))
+print(f"Average, correlation with the GLM of the whole run: {similarity(average, glm_run):.2f}")
+
+# Plot the first block (top) and all the blocks (bottom), with pySPFM (left) and the GLM (right)
 plt.style.use(Path(__file__).with_name("pyspfm.mplstyle"))
-pictures, rest = moments["Pictures"][0], moments["Rest"][0]
 unit = "Activity / residual SD"
 panels = [
-    (
-        f"Pictures, at {pictures * tr:.0f} s",
-        masker.inverse_transform(activity[pictures]),
-        2,
-        6,
-        unit,
-    ),
-    (f"Rest, at {rest * tr:.0f} s", masker.inverse_transform(activity[rest]), 2, 6, unit),
-    (
-        f"Pictures, average of {len(starts)} blocks",
-        masker.inverse_transform(average),
-        1,
-        3,
-        unit,
-    ),
-    ("GLM with timings, whole run", glm_map, 4, 12, "Pictures vs. rest (z)"),
+    (f"pySPFM, one moment ({middles[0] * tr:.0f} s)", moments[0], 2, 6, unit),
+    ("GLM, first block", glm_blocks[0], 3, 9, "Pictures vs. rest (z)"),
+    (f"pySPFM, average of {len(starts)} moments", average, 1, 3, unit),
+    (f"GLM, all {len(starts)} blocks", glm_run, 4, 12, "Pictures vs. rest (z)"),
 ]
 x, y, z = find_xyz_cut_coords(haxby.mask_vt[0])
 anatomy = resample_img(haxby.anat[0], target_affine=np.eye(3), interpolation="linear")
-fig = plt.figure(figsize=(12, 6), facecolor="black", layout="none")
-for column, (title, stat_map, threshold, vmax, label) in enumerate(panels):
-    left = column / len(panels)
-    fig.text(left + 0.125, 0.95, title, color="white", fontsize=12, ha="center")
+fig = plt.figure(figsize=(9, 8), facecolor="black", layout="none")
+for number, (title, stat_map, threshold, vmax, label) in enumerate(panels):
+    left, bottom = 0.5 * (number % 2), 0.5 * (1 - number // 2)
+    fig.text(left + 0.25, bottom + 0.46, title, color="white", fontsize=12, ha="center")
+    if isinstance(stat_map, np.ndarray):
+        stat_map = masker.inverse_transform(stat_map)
     # A finer grid only makes the edges of the map look smoother
     fine_map = resample_to_img(stat_map, anatomy, interpolation="linear")
-    for direction, cut, bottom in (("z", z, 0.52), ("y", y, 0.13)):
+    for column, (direction, cut) in enumerate((("z", z), ("y", y))):
         plot_stat_map(
             fine_map,
             bg_img=anatomy,
@@ -106,11 +103,11 @@ for column, (title, stat_map, threshold, vmax, label) in enumerate(panels):
             annotate=False,
             black_bg=True,
             dim=-0.3,
-            axes=(left, bottom, 0.25, 0.41),
+            axes=(left + 0.01 + 0.24 * column, bottom + 0.09, 0.24, 0.35),
             figure=fig,
         )
     colors = plt.cm.ScalarMappable(plt.Normalize(-vmax, vmax), "cold_hot")
-    bar_axes = fig.add_axes((left + 0.0525, 0.1, 0.145, 0.015))
+    bar_axes = fig.add_axes((left + 0.15, bottom + 0.07, 0.2, 0.012))
     bar = fig.colorbar(colors, cax=bar_axes, orientation="horizontal", ticks=[-vmax, 0, vmax])
     bar.set_label(label, color="white", fontsize=10, labelpad=0)
     bar.outline.set_visible(False)
