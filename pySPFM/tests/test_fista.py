@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
+from pyproximal.proximal import L21_plus_L1
 
-from pySPFM._solvers.fista import fista
+from pySPFM._solvers.fista import _VoxelwiseL21PlusL1, fista
 
 
 def test_fista(sim_data, sim_hrf, fista_results):
@@ -140,3 +141,44 @@ def test_fista_univariate_batched_equals_per_voxel(sim_data, sim_hrf):
     support_match = (np.abs(batched_subset) > 1e-6) == (np.abs(per_voxel) > 1e-6)
     assert support_match.mean() > 0.99
     assert np.allclose(batched_subset, per_voxel, atol=1e-3)
+
+
+@pytest.mark.parametrize("group", [0, 0.2])
+@pytest.mark.parametrize("per_voxel", [False, True])
+def test_fista_pylops_lambda_per_voxel(group, per_voxel):
+    """The pylops backend must handle one lambda per voxel and fewer voxels than iterations."""
+    n_scans, n_voxels = 60, 4
+    rng = np.random.default_rng(0)
+    hrf = np.tril(np.ones((n_scans, n_scans))) * 0.1
+    y = rng.normal(size=(n_scans, n_voxels))
+    lambda_ = np.array([0.2, 0.4, 0.6, 0.8]) if per_voxel else 0.6
+
+    kwargs = {"lambda_": lambda_, "group": group, "max_iter": 50, "min_iter": 50}
+    if group == 0:
+        expected, _ = fista(hrf, y, **kwargs)
+    else:
+        # The pylops backend groups over time, so each voxel is an independent problem
+        lambdas = np.broadcast_to(lambda_, n_voxels)
+        expected = np.hstack(
+            [
+                fista(
+                    hrf, y[:, [v]], lambda_=lambdas[v], group=group, max_iter=50, use_pylops=True
+                )[0]
+                for v in range(n_voxels)
+            ]
+        )
+    estimates, _ = fista(hrf, y, use_pylops=True, **kwargs)
+
+    assert estimates.shape == (n_scans, n_voxels)
+    assert np.any(estimates)
+    assert np.allclose(estimates, expected, atol=1e-4)
+
+
+def test_voxelwise_mixed_norm():
+    """The norm must weight each voxel by its own regularization parameter."""
+    x = np.random.default_rng(0).normal(size=(10, 3))
+    sigma = np.array([0.5, 1.0, 2.0])
+
+    per_voxel = [_VoxelwiseL21PlusL1(sigma=s, rho=0.8)(x[:, [v]]) for v, s in enumerate(sigma)]
+    assert np.isclose(_VoxelwiseL21PlusL1(sigma=sigma, rho=0.8)(x), sum(per_voxel))
+    assert np.isclose(_VoxelwiseL21PlusL1(sigma=1.5, rho=0.8)(x), L21_plus_L1(1.5, 0.8)(x))
